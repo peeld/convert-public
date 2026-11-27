@@ -379,7 +379,7 @@ class OpTestBase(unittest.TestCase):
         return op, src, Path(out)
 
     def run_op(self, op, timeout=20):
-        self.assertEqual(op.state(), self.work.OpState.Ready, op.validationProblems())
+        self.assertEqual(op.state(), self.work.JobState.Ready, op.validationProblems())
         self.assertTrue(op.launch(self.work.Params(), {}))
         self.assertTrue(op.settled.wait(timeout), "op did not settle")
 
@@ -389,7 +389,7 @@ class OpTests(OpTestBase):
     def test_converts_and_renames_the_temp_file(self):
         op, src, out = self.make()
         self.run_op(op)
-        self.assertEqual(op.state(), self.work.OpState.Finished)
+        self.assertEqual(op.state(), self.work.JobState.Finished)
         self.assertEqual(out.read_text(), "converted:hello")
         self.assertFalse(list(out.parent.glob("*.converting.*")))
         self.assertEqual(op.outputs().value("output"), str(out))
@@ -406,7 +406,7 @@ class OpTests(OpTestBase):
     def test_failure_leaves_no_file(self):
         op, src, out = self.make("FAIL please")
         self.run_op(op)
-        self.assertEqual(op.state(), self.work.OpState.Failed)
+        self.assertEqual(op.state(), self.work.JobState.Failed)
         self.assertIn("boom", op.error)
         self.assertFalse(out.exists())
         self.assertFalse(list(out.parent.glob("*")))
@@ -419,12 +419,12 @@ class OpTests(OpTestBase):
         time.sleep(1.0)
         op.requestCancel()
         self.assertTrue(op.settled.wait(10))
-        self.assertEqual(op.state(), self.work.OpState.Cancelled)
+        self.assertEqual(op.state(), self.work.JobState.Cancelled)
         self.assertFalse(out.exists())
 
     def test_validation(self):
         op, src, out = self.make()
-        self.assertEqual(op.state(), self.work.OpState.Ready)
+        self.assertEqual(op.state(), self.work.JobState.Ready)
         op.setProperty("output", str(src))
         self.assertIn("output would overwrite its input", op.validationProblems())
         op.setProperty("output", str(out))
@@ -673,7 +673,7 @@ class MetaOpTests(OpTestBase):
     def test_writes_json_beside_the_source(self):
         op, src, out = self.make_meta()
         self.run_op(op)
-        self.assertEqual(op.state(), self.work.OpState.Finished)
+        self.assertEqual(op.state(), self.work.JobState.Finished)
         meta = json.loads(out.read_text(encoding="utf-8"))
         self.assertEqual(meta["video"][0]["resolution"], "640x360")
         self.assertEqual(meta["video"][0]["frame_count"], 50)          # second pass: packets
@@ -683,7 +683,7 @@ class MetaOpTests(OpTestBase):
     def test_unreadable_file_fails_with_ffprobes_message_and_leaves_nothing(self):
         op, src, out = self.make_meta("FAIL")
         self.run_op(op)
-        self.assertEqual(op.state(), self.work.OpState.Failed)
+        self.assertEqual(op.state(), self.work.JobState.Failed)
         self.assertIn("moov atom not found", op.error)
         self.assertFalse(out.exists())
         self.assertEqual(list(self.root.glob("*.converting*")), [])
@@ -695,7 +695,7 @@ class MetaOpTests(OpTestBase):
         import time; time.sleep(1)
         op.requestCancel()
         self.assertTrue(op.settled.wait(10))
-        self.assertEqual(op.state(), self.work.OpState.Cancelled)
+        self.assertEqual(op.state(), self.work.JobState.Cancelled)
         self.assertFalse(out.exists())
 
 

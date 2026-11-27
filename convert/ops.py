@@ -47,7 +47,7 @@ def _prop(op, name, default=""):
     return op.properties().value(name, default)
 
 
-class ConvertOp(work.Op):
+class ConvertOp(work.Job):
     def __init__(self, *args):
         super().__init__(*args)
         self._cancel = threading.Event()
@@ -133,7 +133,7 @@ class ConvertOp(work.Op):
                 self.fail("%s: %s" % (type(exc).__name__, exc))
 
 
-class InstallToolOp(work.Op):
+class InstallToolOp(work.Job):
     """Property: tool (name in tools.json)."""
 
     def __init__(self, *args):
@@ -187,6 +187,6 @@ class InstallToolOp(work.Op):
 
 
 def register_types(op_registry):
-    """Teach a work.OpRegistry the two types, so a saved queue can be rebuilt."""
+    """Teach a work.JobRegistry the two types, so a saved queue can be rebuilt."""
     op_registry.registerType(CONVERT_TYPE, lambda id, name: ConvertOp(id, name))
     op_registry.registerType(INSTALL_TYPE, lambda id, name: InstallToolOp(id, name))

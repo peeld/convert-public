@@ -269,20 +269,20 @@ class OpTests(unittest.TestCase):
         return op, self.root / (name + ".meta")
 
     def run_op(self, op):
-        self.assertEqual(op.state(), self.work.OpState.Ready, op.validationProblems())
+        self.assertEqual(op.state(), self.work.JobState.Ready, op.validationProblems())
         self.assertTrue(op.launch(self.work.Params(), {}))
         self.assertTrue(op.settled.wait(20))
 
     def test_writes_meta(self):
         op, out = self.make()
         self.run_op(op)
-        self.assertEqual(op.state(), self.work.OpState.Finished)
+        self.assertEqual(op.state(), self.work.JobState.Finished)
         self.assertEqual(json.loads(out.read_text(encoding="utf-8"))["kind"], "fbx")
 
     def test_bad_file_fails_with_message(self):
         op, out = self.make(text="junk")
         self.run_op(op)
-        self.assertEqual(op.state(), self.work.OpState.Failed)
+        self.assertEqual(op.state(), self.work.JobState.Failed)
         self.assertFalse(out.exists())
 
 
