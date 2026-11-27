@@ -18,7 +18,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
 sys.path.insert(0, str(HERE / "fakecore"))
 
-from faketool import make_tool                        # noqa: E402
+from faketool import clear_tool_env, make_tool                        # noqa: E402
 from convert import conversion as conv_mod            # noqa: E402
 from convert import paths                             # noqa: E402
 from convert.conversion import Conversion, ConversionRegistry, Job   # noqa: E402
@@ -352,6 +352,7 @@ class OpTestBase(unittest.TestCase):
         self.appdata = self.root / "appdata"
         self.appdata.mkdir()
         self._env = dict(os.environ)
+        clear_tool_env()
         os.environ["APPDATA"] = str(self.appdata)
         fake = make_tool(self.root, "ffmpeg", FAKE_FFMPEG)
         (self.appdata / "TestApp").mkdir()
@@ -505,6 +506,7 @@ class ToolTests(unittest.TestCase):
         from convert import tools
         tmp = tempfile.TemporaryDirectory()
         saved = os.environ.get("APPDATA")
+        removed_tools = clear_tool_env()
         try:
             os.environ["APPDATA"] = tmp.name
             (Path(tmp.name) / "TestApp").mkdir()
@@ -521,6 +523,7 @@ class ToolTests(unittest.TestCase):
                 os.environ.pop("APPDATA", None)
             else:
                 os.environ["APPDATA"] = saved
+            os.environ.update(removed_tools)
             tmp.cleanup()
 
     def test_parse_checksums_picks_the_line_for_the_file(self):

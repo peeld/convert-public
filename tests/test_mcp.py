@@ -17,7 +17,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
 sys.path.insert(0, str(HERE / "fakecore"))
 
-from faketool import make_tool                                # noqa: E402
+from faketool import clear_tool_env, make_tool                                # noqa: E402
 from convert import agent_service, host, mcp_server, mcp_tools   # noqa: E402
 from convert.conversion import ConversionRegistry, user_dir   # noqa: E402
 
@@ -57,6 +57,7 @@ class Base(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.root = Path(self.tmp.name)
         self._env = dict(os.environ)
+        clear_tool_env()
         os.environ["APPDATA"] = str(self.root / "appdata")
         fake = make_tool(self.root, "ffmpeg", FAKE_FFMPEG)
         data = host.user_data_dir()          # the app's folder: TestApp under the fake _peelhost

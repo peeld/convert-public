@@ -23,3 +23,11 @@ def make_tool(directory, name, source):
         exe.write_text("#!%s\n%s" % (sys.executable, source), encoding="utf-8")
         exe.chmod(exe.stat().st_mode | stat.S_IEXEC)
     return exe
+
+
+def clear_tool_env():
+    """Remove PEEL_TOOL_* from the environment and return them, so the caller can put them
+    back.  A dev run sets them to the real tools, which would otherwise take precedence
+    over a test's fake."""
+    removed = {k: os.environ.pop(k) for k in [k for k in os.environ if k.startswith("PEEL_TOOL_")]}
+    return removed
