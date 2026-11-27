@@ -1,7 +1,7 @@
 """Whether the app accepts AI agents, and the settings that go with it.
 
 Pure Python (no Qt).  The choice and the secret link live in
-%APPDATA%\\PeelConvert\\agent.json so they survive restarts and updates:
+agent.json in the user folder (%APPDATA%\\PeelConvert, ~/.config/PeelConvert) so they survive restarts and updates:
 
     {"enabled": true, "port": 47615, "token": "<random>"}
 
@@ -11,6 +11,7 @@ The server only listens on 127.0.0.1 and is off until the person turns it on in 
 import json
 import os
 import secrets
+import sys
 import threading
 
 from .conversion import user_data_dir
@@ -109,19 +110,31 @@ class AgentService:
 
 
 # ---- what to tell the person, per AI app -------------------------------------------------
+def _cursor_config():
+    return "%USERPROFILE%\\.cursor\\mcp.json" if sys.platform == "win32" else "~/.cursor/mcp.json"
+
+
+def _claude_desktop_config():
+    if sys.platform == "win32":
+        return "%APPDATA%\\Claude\\claude_desktop_config.json"
+    if sys.platform == "darwin":
+        return "~/Library/Application Support/Claude/claude_desktop_config.json"
+    return "~/.config/Claude/claude_desktop_config.json"
+
+
 def client_setups(url):
     """[(name, where_to_put_it, text_to_copy)] for the apps people use."""
     server_json = json.dumps({"mcpServers": {SERVER_NAME: {"url": url}}}, indent=2)
     return [
         ("Claude Code", "Open a terminal and paste this once:",
          "claude mcp add --transport http %s %s" % (SERVER_NAME, url)),
-        ("Cursor", "Add this to  %USERPROFILE%\\.cursor\\mcp.json  (create the file if it is missing), "
-                   "then restart Cursor:", server_json),
+        ("Cursor", "Add this to  %s  (create the file if it is missing), "
+                   "then restart Cursor:" % _cursor_config(), server_json),
         ("VS Code (Copilot)", "Run the command \"MCP: Open User Configuration\" and add this, then start "
                               "the server from the editor:",
          json.dumps({"servers": {SERVER_NAME: {"type": "http", "url": url}}}, indent=2)),
-        ("Claude Desktop", "Needs Node.js installed. Add this to  %APPDATA%\\Claude\\claude_desktop_config.json  "
-                           "(Settings > Developer > Edit Config), then restart Claude:",
+        ("Claude Desktop", "Needs Node.js installed. Add this to  %s  "
+                           "(Settings > Developer > Edit Config), then restart Claude:" % _claude_desktop_config(),
          json.dumps({"mcpServers": {SERVER_NAME: {"command": "npx",
                                                     "args": ["-y", "mcp-remote", url, "--allow-http"]}}}, indent=2)),
         ("Codex CLI", "Add this to  ~/.codex/config.toml , then restart Codex:",

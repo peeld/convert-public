@@ -32,6 +32,13 @@ def license_bytes(**over):
     return json.dumps(data).encode()
 
 
+def _http_error(status, body):
+    import io
+    import urllib.error
+    return urllib.error.HTTPError("https://peeldev.com/api/cloud/v1/status", status, "x", {},
+                                  io.BytesIO(json.dumps(body).encode()))
+
+
 class AuthTests(unittest.TestCase):
     def setUp(self):
         self.dir = tempfile.TemporaryDirectory()
@@ -42,6 +49,13 @@ class AuthTests(unittest.TestCase):
         self.path.write_bytes(b"cipher")
         creds = cloud_auth.load_credentials(self.path, unprotect=lambda c: license_bytes())
         self.assertEqual((creds.product_slug, creds.machine_secret, creds.machine_id), ("peelconvert", SECRET, MACHINE))
+
+    @unittest.skipIf(sys.platform == "win32", "off Windows the C++ store writes plain JSON")
+    def test_reads_the_plain_json_license_off_windows(self):
+        self.path.write_bytes(license_bytes())
+        creds = cloud_auth.load_credentials(self.path)
+        self.assertEqual((creds.product_slug, creds.machine_id), ("peelconvert", MACHINE))
+        self.assertEqual(cloud_auth.license_path(), Path.home() / ".config" / "PeelConvert" / "license.json")
 
     def test_missing_file_is_not_licensed(self):
         with self.assertRaises(cloud_auth.CloudAuthError) as cm:
@@ -157,6 +171,17 @@ class ClientTests(unittest.TestCase):
         with self.assertRaises(cloud_client.CloudError) as cm:
             self.client.sign_in()
         self.assertEqual(cm.exception.code, "service_unavailable")
+
+    def test_a_missing_route_is_not_a_license_problem(self):
+        for body in ({}, {"error": "Not found."}):          # Django's own 404: cloud API not deployed
+            with self.assertRaises(cloud_client.CloudError) as cm:
+                raise cloud_client.CloudClient._error(_http_error(404, body))
+            self.assertEqual(cm.exception.code, "service_unavailable")
+            self.assertIn("not available", str(cm.exception))
+        with self.assertRaises(cloud_client.CloudError) as cm:     # licensing: this machine is unknown
+            raise cloud_client.CloudClient._error(_http_error(404, {"error": "Machine not registered."}))
+        self.assertEqual(cm.exception.code, "license_invalid")
+        self.assertIn("not registered for cloud features", str(cm.exception))
 
     def test_not_licensed_is_reported_without_a_network_call(self):
         def none():

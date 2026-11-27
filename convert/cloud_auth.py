@@ -1,7 +1,9 @@
 """Prove to the cloud who this installation is, using the license the app already has.
 
-The C++ license code keeps, encrypted for the Windows user in %LOCALAPPDATA%\\PeelConvert\\license.dat,
-a JSON object {product_slug, machine_secret, offline_jwt}.  The offline_jwt's payload also holds the
+The C++ license code (web-license LocalCredentialStore) keeps a JSON object
+{product_slug, machine_secret, offline_jwt}: on Windows encrypted for the user with DPAPI in
+%LOCALAPPDATA%\\PeelConvert\\license.dat; elsewhere as plain JSON, readable by the user only, in
+~/.config/PeelConvert/license.json.  The offline_jwt's payload also holds the
 machine id hash the server knows this PC by ("machine"), so nothing has to be measured again here.
 Requests are signed exactly like the C++ machine check-in: HMAC-SHA256 of
 machine_id + product_slug + timestamp + nonce (+ the NIC list, which we leave empty) with the
@@ -17,6 +19,7 @@ import hmac
 import json
 import os
 import secrets
+import sys
 import time
 from dataclasses import dataclass
 from pathlib import Path
@@ -44,15 +47,18 @@ def server_url():
 
 
 def license_path():
-    base = os.environ.get("LOCALAPPDATA") or str(Path.home() / "AppData" / "Local")
-    return Path(base) / APP_NAME / "license.dat"
+    """Where the C++ store keeps the license (LocalCredentialStore::dataFilePath)."""
+    if sys.platform == "win32":
+        base = os.environ.get("LOCALAPPDATA") or str(Path.home() / "AppData" / "Local")
+        return Path(base) / APP_NAME / "license.dat"
+    return Path.home() / ".config" / APP_NAME / "license.json"
 
 
 def _unprotect(data):
-    """Windows DPAPI for the current user, no extra entropy (as the C++ store writes it)."""
-    import sys
+    """Windows: DPAPI for the current user, no extra entropy (as the C++ store writes it).
+    Elsewhere the file is already plain JSON (protected by its 0600 permissions)."""
     if sys.platform != "win32":
-        raise OSError("license.dat can only be read on Windows")
+        return data
     from .describe_settings import _dpapi
     return _dpapi(False, data, None)
 

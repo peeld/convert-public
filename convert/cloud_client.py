@@ -13,6 +13,7 @@ import json
 import threading
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from pathlib import Path
 
@@ -108,9 +109,16 @@ class CloudClient:
             code, message = body.get("code") or "", body.get("error") or ""
         except (ValueError, OSError, AttributeError):
             code, message = "", ""
+        if not isinstance(message, str):
+            message = ""
+        if not code and exc.code == 404 and message in ("", "Not found."):
+            # Django's own 404 (no such route), not licensing's "Machine not registered." etc.:
+            # the cloud API isn't on this server (not deployed yet, or PEELCONVERT_CLOUD_URL is wrong).
+            return CloudError("service_unavailable", "PeelConvert's cloud service is not available at %s."
+                              % urllib.parse.urlsplit(exc.url or "").netloc, exc.code)
         if not code:
             code = {429: "rate_limited", 404: "license_invalid", 503: "service_unavailable"}.get(exc.code, "server")
-        if not isinstance(message, str) or not message:
+        if not message:
             message = "The cloud service could not do that (%d)." % exc.code
         if exc.code == 404 and code == "license_invalid":
             message = "This computer is not registered for cloud features. Activate your license first."
