@@ -6,10 +6,11 @@ one, adding a tool other than ffmpeg, or adding a new kind of job. Read it befor
 
 > **Status (2026-11-27).** This page describes the layout and words of the ops restructure
 > (`Ops Restructure Plan.md` in the PeelConvert repo). The package layout, the class names and
-> host API 4 are in place. Still to come: schema 1 and args (§2.1–2.2: definitions still use
-> `command` and `output_ext`, and `run_job` still takes the input and output paths), the arg
-> editor and the panel's op API (§3), the job type names `job.op` / `job.install`, and the
-> agent's action names and `ops/ai/` (§9). Where the code and this page disagree, this page is
+> host API 4, the job type names `job.op` / `job.install` and the panel's `setOps` /
+> `filesAdded(paths, opId)` are in place. Still to come: schema 1 and args (§2.1–2.2:
+> definitions still use `command` and `output_ext`, and `run_job` still takes the input and
+> output paths), the arg editor with the panel's `argsRequested`, `opSelected` and
+> `setArgsAvailable` (§3), and the agent's action names and `ops/ai/` (§9). Where the code and this page disagree, this page is
 > the target.
 
 This repository (`convert-public`) holds the operations that every Peel app offering them loads.

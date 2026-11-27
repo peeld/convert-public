@@ -25,8 +25,8 @@ from .op import OpError
 from .registry import registry
 from .run import Cancelled, run_job
 
-OP_JOB_TYPE = "convert.job"
-INSTALL_JOB_TYPE = "tool.install"
+OP_JOB_TYPE = "job.op"
+INSTALL_JOB_TYPE = "job.install"
 
 _DOWNLOADED = re.compile(r"downloaded (\d+)%")
 

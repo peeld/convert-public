@@ -86,7 +86,7 @@ class OpJobTests(OpTestBase):
 
         ex = Executor()
         jobs.apply_limits(ex)
-        self.assertEqual(ex.limits, {jobs.OP_JOB_TYPE: 1})      # one conversion at a time
+        self.assertEqual(ex.limits, {jobs.OP_JOB_TYPE: 1})      # one op job at a time
         jobs.apply_limits(ex, {jobs.OP_JOB_TYPE: 3, jobs.INSTALL_JOB_TYPE: 1})
         self.assertEqual(ex.limits, {jobs.OP_JOB_TYPE: 3, jobs.INSTALL_JOB_TYPE: 1})
 
