@@ -10,7 +10,7 @@ from pathlib import Path
 from convert.agent import actions
 from convert.agent.describe import loop as agent_loop, settings as describe_settings
 from convert.agent.describe.model import AnthropicModel, ModelError, Reply, ToolCall
-from tests.agent.test_actions import Base, GOOD
+from tests.agent.test_actions import Base, GOOD, X264
 
 
 def reply(text="", *calls):
@@ -63,7 +63,7 @@ class LoopTests(Base):
         self.assertIn("status", kinds(ev))
 
     def test_failed_test_then_fix(self):
-        bad = dict(GOOD, command=["-i", "{input}", "-c:v", "libx264", "{output}"])
+        bad = X264
         model = FakeModel([
             reply("", ("test_conversion", {"definition": bad})),
             reply("", ("test_conversion", {"definition": GOOD})),

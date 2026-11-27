@@ -6,12 +6,12 @@ one, adding a tool other than ffmpeg, or adding a new kind of job. Read it befor
 
 > **Status (2026-11-27).** This page describes the layout and words of the ops restructure
 > (`Ops Restructure Plan.md` in the PeelConvert repo). The package layout, the class names and
-> host API 4, the job type names `job.op` / `job.install` and the panel's `setOps` /
-> `filesAdded(paths, opId)` are in place. Still to come: schema 1 and args (§2.1–2.2:
-> definitions still use `command` and `output_ext`, and `run_job` still takes the input and
-> output paths), the arg editor with the panel's `argsRequested`, `opSelected` and
-> `setArgsAvailable` (§3), and the agent's action names and `ops/ai/` (§9). Where the code and this page disagree, this page is
-> the target.
+> host API 4, the job type names `job.op` / `job.install`, the panel's `setOps` /
+> `filesAdded(paths, opId)`, schema 1 with args (§2.1–2.2, `engine/args.py`) and the agent's
+> schema-1 checks are in place. Still to come: the arg editor with the panel's `argsRequested`,
+> `opSelected` and `setArgsAvailable` (§2.2, §3), and the agent's action names, guide wording,
+> `ops/ai/` and trial on `run_job` (§9). Where the code and this page disagree, this page is the
+> target.
 
 This repository (`convert-public`) holds the operations that every Peel app offering them loads.
 PeelConvert is a thin window over it. Other apps (PeelPost) add its ops to their own menus. It
@@ -364,7 +364,7 @@ default applies. **Every entry point takes `**args`**, so a definition can gain 
 breaking its code. For a Python op, `flag` and rendering only matter if the code uses them.
 
 Other methods an `Op` subclass may override: `accepts(path)` (beyond extensions), `output_name(
-input_path)`, `unavailable()` (a reason the op cannot run on this machine, shown as the job's
+input_path, settings=None)`, `unavailable()` (a reason the op cannot run on this machine, shown as the job's
 problem, e.g. a missing library). Overriding `accepts` or `output_name` works, but `describe()`
 then marks the op as needing Python per file (`python_accepts` / `python_output`). Prefer data:
 every shipped op is pure data there (a test checks it).
@@ -434,6 +434,13 @@ added to `registry.problems`. The panel shows the first one in the yellow notice
 
 ### 2.2 Arg values
 
+In code, an op's values are **settings**: `{key: {"on": bool, "value": typed}}` for every arg, as
+`engine.args.resolve(op, given)` returns them (missing keys take the definition's default and
+`use`; `strict=True` raises `ArgError` for a value that doesn't fit). `args.load(op)` /
+`args.save(op, settings)` read and write the user's store, `args.job_form(op, settings)` is what
+a job's `args` property holds, and `args.fill()` / `run.job_spec()` turn settings into the
+`JobSpec`.
+
 - **Per op.** The user's values are stored in `<user data>/op_args.json`, by arg key:
   `{"video.to-mp4": {"crf": {"on": true, "value": 20}, "an": {"on": false}}}`. Anything not stored
   takes the definition's default and is on or off as its `use` says. `fixed` args are never
@@ -486,7 +493,7 @@ The Output field means:
 | a name without `/` or `\` | that subfolder of the source file's folder | silently, at Start |
 | anything with `/` or `\` | that path (relative = relative to the source folder) | after a Yes/No question, at Start |
 
-`output_path(op, source, out_text, args)` returns `(OutputDir, full_path)` using the op's
+`output_path(op, source, out_text, settings)` returns `(OutputDir, full_path)` using the op's
 `output.name` (filled in with the job's arg values) and `output.extension`. `check_output()` rejects
 an output equal to its input (without regard to case on Windows) or one that already exists. When
 two queued jobs have the same output, the later one becomes INVALID ("same output as ..."). The
@@ -515,7 +522,9 @@ The life of one OpJob:
    installed).
 3. **`start(inputs, upstream)`** runs on the **Qt main thread with the GIL held**. It must return
    at once: it starts a daemon thread.
-4. **Worker thread**: builds the `JobSpec` and calls `run.run_job(op, spec, log=, progress=,
+4. **Worker thread**: builds the `JobSpec` (`run.job_spec(op, source, output, tool_path,
+   settings, values)`, which fills in the args and raises `OpError` for a bad value or format
+   field) and calls `run.run_job(op, spec, log=, progress=,
    status=, cancel=, on_process=, timeout=None)` with the job's own methods as the callbacks. The
    tool writes `paths.temp_name(output)` (`a.mp4` → `a.converting.mp4`, keeping the extension so
    the tool picks the right format). For a `command` op:

@@ -2,8 +2,8 @@
 import json
 import unittest
 
-from convert import JobSpec, Op
-from tests.support import mp4
+from convert import Op
+from tests.support import mp4, spec_for
 
 
 class OpDefinitionTests(unittest.TestCase):
@@ -14,45 +14,75 @@ class OpDefinitionTests(unittest.TestCase):
         c.inputs = ()
         self.assertTrue(c.accepts("anything.xyz"))
 
-    def test_build_command(self):
-        self.assertEqual(mp4().build_command(JobSpec("in x.mov", "out.mp4")), ["-i", "in x.mov", "out.mp4"])
+    def test_build_command_is_the_rendered_args(self):
+        c = mp4()
+        spec = spec_for(c, "/v/in x.mov", "/o/out.mp4")
+        self.assertEqual(c.build_command(spec, **spec.args), ["-i", "/v/in x.mov", "/o/out.converting.mp4"])
 
     def test_problems(self):
-        c = Op()
-        self.assertIn("no id", c.problems())
+        self.assertIn("no id", Op().problems())
         c = mp4()
-        c.command = ("-i", "{input}")
-        self.assertEqual(c.problems(), ["command has no {output}"])
+        c.args = []
+        self.assertEqual(c.problems(), ["no args: a command op's args are its command line"])
+        c = mp4()
+        c.schema = 2
+        self.assertIn("schema must be 1", c.problems())
+        c = mp4()
+        c.output = {"name": "{input.stem}"}
+        self.assertIn("no output.extension", c.problems())
+        c.output = {"extension": ".mp4"}
+        self.assertTrue(any("without the dot" in p for p in c.problems()))
+        c.output = {"extension": "mp4", "ext": "x"}
+        self.assertTrue(any("unknown field" in p for p in c.problems()))
 
-    def test_output_template(self):
+    def test_output_name(self):
         c = mp4()
-        self.assertEqual(c.output_name("/a/take 1.mov"), "take 1.mp4")     # default {stem}.<output_ext>
-        c.output = "{stem}.tc.mov"
+        self.assertEqual(c.output_name("/a/take 1.mov"), "take 1.mp4")     # default {input.stem}
+        c.output = {"name": "{input.stem}.tc", "extension": "mov"}
         self.assertEqual(c.output_name("/a/take.mov"), "take.tc.mov")
-        c.output = "{name}.meta"
+        c.output = {"name": "{input.basename}", "extension": "meta"}
         self.assertEqual(c.output_name("/a/take.mov"), "take.mov.meta")
-        c.output = "{stem}_{ext}.mp4"
-        self.assertEqual(c.output_name("take.MOV"), "take_MOV.mp4")
+        c.output = {"name": "{input.stem}_{input.extension}_{op.id}", "extension": "mp4"}
+        self.assertEqual(c.output_name("take.MOV"), "take_MOV_t.mp4.mp4")
         self.assertEqual(c.problems(), [])
 
     def test_bad_output_and_version(self):
-        for output, words in (("{stem}.{bogus}", "unknown"), ("sub/{stem}.x", "file name"),
-                              ("same.mp4", "{stem} or {name}")):
+        for name, words in (("{input.bogus}", "no field"), ("{nothing.x}", "unknown object"),
+                            ("sub/{input.stem}", "file name"), ("same", "does not use the input"),
+                            ("{output.stem}", "uses the output"), ("{input.dir}", "folder"),
+                            ("{input}", "folder"), ("{input.stem!r}", "conversions"),
+                            ("{input.stem[0]}", "indexing"), ("{a.b.c}", "{object}")):
             c = mp4()
-            c.output = output
-            self.assertTrue(any(words in p for p in c.problems()), (output, c.problems()))
+            c.output = {"name": name, "extension": "x"}
+            self.assertTrue(any(words in p for p in c.problems()), (name, c.problems()))
         for version in (0, "2", 1.5, True):
             c = mp4()
             c.version = version
             self.assertIn("version must be a whole number, 1 or more", c.problems())
 
+    def test_entry_points_take_kwargs(self):
+        class Old(Op):
+            id, label, group, kind, output = "t.old", "Old", "G", "python", {"extension": "x"}
+
+            def run(self, spec, cancel, on_process=None):
+                pass
+        self.assertIn("run() must take **args", Old().problems())
+
+        class Built(Op):
+            id, label, group, output = "t.b", "B", "G", {"extension": "x"}
+
+            def build_command(self, spec):
+                return []
+        self.assertIn("build_command() must take **args", Built().problems())
+
     def test_describe_is_plain_data(self):
-        c = mp4()
+        c = mp4({"key": "crf", "type": "int", "default": 23})
         c.inputs = ("MOV", ".mkv")
         c.version = 3
         d = c.describe()
         self.assertEqual(d["inputs"], ["mkv", "mov"])
-        self.assertEqual((d["output"], d["version"]), ("{stem}.mp4", 3))
+        self.assertEqual((d["output"], d["version"]), ({"name": "{input.stem}", "extension": "mp4"}, 3))
+        self.assertEqual(d["args"][1], {"key": "crf", "type": "int", "default": 23, "flag": "-crf", "use": "on"})
         self.assertFalse(d["python_accepts"] or d["python_output"])
         json.dumps(d)                                    # nothing but JSON values
 

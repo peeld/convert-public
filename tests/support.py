@@ -25,12 +25,23 @@ def load_shipped(rel):
     return sys.modules[name]
 
 
-def mp4():
+SRC = {"key": "src", "flag": "-i", "type": "text", "default": "{input}", "use": "fixed"}
+DST = {"key": "dst", "flag": "", "type": "text", "default": "{output}", "use": "fixed"}
+IO_ARGS = [dict(SRC, key="i", flag=""), dict(DST, key="o")]       # just "{input} {output}"
+
+
+def mp4(*middle):
+    """A command op: -i {input} <middle args> {output}."""
     c = Op()
-    c.id, c.label, c.inputs, c.output_ext = "t.mp4", "To MP4", ("mov", "mkv"), "mp4"
+    c.id, c.label, c.inputs, c.output = "t.mp4", "To MP4", ("mov", "mkv"), {"extension": "mp4"}
     c.group = "Video"
-    c.command = ("-i", "{input}", "{output}")
+    c.args = [SRC, *middle, DST]
     return c
+
+
+def spec_for(op, source="/v/a.mov", output="/o/a.mp4", settings=None, tool_path="", values=None):
+    from convert.engine.run import job_spec
+    return job_spec(op, source, output, tool_path, settings, values)
 
 
 FAKE_FFMPEG = r'''import sys, time

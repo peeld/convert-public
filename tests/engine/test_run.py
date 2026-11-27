@@ -8,7 +8,7 @@ from pathlib import Path
 
 from faketool import make_tool
 from convert import Op, OpError
-from convert.engine.run import Cancelled, run_job
+from convert.engine.run import Cancelled, job_spec, run_job
 from tests.support import FAKE_FFMPEG, mp4
 
 
@@ -22,13 +22,14 @@ class RunTests(unittest.TestCase):
     def tearDown(self):
         self.tmp.cleanup()
 
-    def run_it(self, text="hello", conversion=None, **kw):
+    def run_it(self, text="hello", op=None, settings=None, **kw):
         src = self.root / "a.mov"
         src.write_text(text)
         out = self.root / "out" / "a.mp4"
-        result = run_job(conversion or mp4(), str(src), str(out), str(self.tool),
-                                log=lambda s, t: self.logs.append((s, t)), progress=self.fractions.append,
-                                status=self.statuses.append, **kw)
+        op = op or mp4()
+        spec = job_spec(op, str(src), str(out), str(self.tool), settings)
+        result = run_job(op, spec, log=lambda s, t: self.logs.append((s, t)), progress=self.fractions.append,
+                         status=self.statuses.append, **kw)
         return result, out
 
     def test_writes_the_output_and_reports(self):
@@ -76,15 +77,32 @@ class RunTests(unittest.TestCase):
         self.assertLess(time.monotonic() - started, 10)
         self.assertFalse(list((self.root / "out").iterdir()))
 
-    def test_a_python_op(self):
+    @unittest.skipIf(sys.platform == "win32", "the fake tool is a .cmd wrapper (see above)")
+    def test_timeout_stops_the_tool(self):
+        started = time.monotonic()
+        with self.assertRaises(OpError) as caught:
+            self.run_it("SLOW", timeout=0.5)
+        self.assertIn("timed out", str(caught.exception))
+        self.assertLess(time.monotonic() - started, 10)
+        self.assertFalse(list((self.root / "out").iterdir()))
+
+    def test_the_args_reach_the_command_line(self):
+        op = mp4({"key": "crf", "type": "int", "default": 23})
+        self.run_it(op=op, settings={"crf": {"value": 18}})
+        self.assertTrue(any(t.startswith("run: ") and " -crf 18 " in t for _, t in self.logs), self.logs)
+
+    def test_a_python_op_gets_its_args(self):
         class Upper(Op):
-            id, label, group, output_ext, kind = "t.up", "Upper", "Text", "txt", "python"
+            id, label, group, kind = "t.up", "Upper", "Text", "python"
+            output = {"extension": "txt"}
+            args = [{"key": "times", "type": "int", "default": 1}, {"key": "tail", "type": "text", "use": "off"}]
 
-            def run(self, job, cancel, on_process=None):
-                Path(job.output).write_text(Path(job.input).read_text().upper())
+            def run(self, spec, cancel, on_process=None, times=0, tail="unset", **args):
+                Path(spec.output).write_text(Path(spec.input).read_text().upper() * times + tail)
 
-        result, out = self.run_it("abc", conversion=Upper())
-        self.assertEqual(Path(result).read_text(), "ABC")
+        self.assertEqual(Upper().problems(), [])
+        result, out = self.run_it("abc", op=Upper(), settings={"times": {"value": 2}})
+        self.assertEqual(Path(result).read_text(), "ABCABCunset")     # an arg that is off is not passed
         self.assertEqual(self.statuses[-1], "Done")
 
 

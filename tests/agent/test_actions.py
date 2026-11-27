@@ -36,8 +36,23 @@ if "-i" in a:
 sys.exit(2)
 '''
 
-GOOD = {"id": "audio.to-ogg", "label": "Audio to OGG", "group": "Audio", "tool": "ffmpeg",
-        "inputs": ["wav", "flac"], "output_ext": "ogg", "command": ["-i", "{input}", "-c:a", "libopus", "{output}"]}
+SRC = {"key": "src", "flag": "-i", "type": "text", "default": "{input}", "use": "fixed"}
+DST = {"key": "dst", "flag": "", "type": "text", "default": "{output}", "use": "fixed"}
+
+
+def fixed(key, flag, value):
+    return {"key": key, "flag": flag, "type": "text", "default": value, "use": "fixed"}
+
+
+def command(*middle):
+    """args: -i {input} <middle> {output}"""
+    return [SRC, *middle, DST]
+
+
+GOOD = {"schema": 1, "id": "audio.to-ogg", "label": "Audio to OGG", "group": "Audio", "tool": "ffmpeg",
+        "inputs": ["wav", "flac"], "output": {"extension": "ogg"},
+        "args": command(fixed("acodec", "-c:a", "libopus"))}
+X264 = dict(GOOD, args=command(fixed("vcodec", "-c:v", "libx264")))
 
 
 def call(handler, name, **arguments):
@@ -126,16 +141,23 @@ class ValidateTests(Base):
         self.assertTrue(result["ok"], result)
 
     def test_normalises_extensions_and_id(self):
-        self.assertTrue(self.problems(output_ext=".OGG", inputs=[".WAV"], id="Audio.To-Ogg")["ok"])
+        self.assertTrue(self.problems(output={"extension": ".OGG"}, inputs=[".WAV"], id="Audio.To-Ogg", schema=None)["ok"])
 
     def test_rejections(self):
         cases = {
             "class": self.problems(**{"class": "x.Y"}),
             "unknown tool": self.problems(tool="cmd"),
-            "owned flag": self.problems(command=["-y", "-i", "{input}", "{output}"]),
-            "path": self.problems(command=["-i", "{input}", "C:\\Windows\\x.ogg", "{output}"]),
-            "dotdot": self.problems(command=["-i", "{input}", "../x.ogg", "{output}"]),
-            "no output": self.problems(command=["-i", "{input}"]),
+            "owned flag": self.problems(args=command({"key": "y", "type": "arg"})),
+            "path": self.problems(args=command(fixed("x", "-x", "C:\\Windows\\x.ogg"))),
+            "dotdot": self.problems(args=command(fixed("x", "-x", "../x.ogg"))),
+            "path choice": self.problems(args=command({"key": "x", "type": "choice", "choices": ["/etc/x"],
+                                                       "default": "/etc/x", "label": "X"})),
+            "no output": self.problems(args=[SRC]),
+            "two outputs": self.problems(args=command(fixed("x", "", "{output}"))),
+            "editable output": self.problems(args=[SRC, dict(DST, use="on")]),
+            "old format": self.problems(args=None, command=["-i", "{input}", "{output}"]),
+            "bad format field": self.problems(args=command(fixed("x", "-x", "{input.__class__}"))),
+            "wrong schema": self.problems(schema=2),
             "bad id": self.problems(id="ogg"),
             "built-in id": self.problems(id="video.to-mp4"),
             "no group": self.problems(group=""),
@@ -160,7 +182,7 @@ class SaveTests(Base):
         self.assertFalse(error, saved)
         path = user_ops_dir() / "ai.audio.to-ogg.json"
         self.assertTrue(path.is_file())
-        self.assertEqual(json.loads(path.read_text())["output_ext"], "ogg")
+        self.assertEqual(json.loads(path.read_text())["output"], {"extension": "ogg"})
         self.assertTrue(any("not tested" in w for w in saved["warnings"]))
 
         reg = OpRegistry()
@@ -221,8 +243,7 @@ class TrialTests(Base):
         self.assertEqual(saved["warnings"], [])
 
     def test_failing_conversion_reports_messages(self):
-        bad = dict(GOOD, command=["-i", "{input}", "-c:v", "libx264", "{output}"])
-        error, result = call(self.handler, "test_conversion", definition=bad)
+        error, result = call(self.handler, "test_conversion", definition=X264)
         self.assertFalse(error)
         self.assertFalse(result["ok"])
         self.assertEqual(result["exit_code"], 1)

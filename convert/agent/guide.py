@@ -21,40 +21,73 @@ GUIDE = """\
 A conversion is one entry in the app's "operation" list: "turn files of these types into this
 type by running this tool with these arguments". You write it as a small JSON object.
 
-## The JSON
+## The JSON (schema 1)
 
 ```json
 {
+  "schema": 1,
   "id": "audio.to-ogg",
   "label": "Audio to OGG (Vorbis)",
   "group": "Audio",
   "tool": "ffmpeg",
   "inputs": ["wav", "flac", "mp3", "m4a"],
-  "output_ext": "ogg",
-  "command": ["-i", "{input}", "-vn", "-c:a", "libvorbis", "-q:a", "5", "{output}"]
+  "output": {"extension": "ogg"},
+  "args": [
+    {"key": "src",     "flag": "-i",   "type": "text", "default": "{input}", "use": "fixed"},
+    {"key": "vn",      "type": "arg",  "use": "fixed"},
+    {"key": "acodec",  "flag": "-c:a", "type": "text", "default": "libvorbis", "use": "fixed"},
+    {"key": "quality", "flag": "-q:a", "type": "int", "default": 5, "min": 0, "max": 10, "use": "always",
+     "label": "Quality (0 smallest … 10 best)"},
+    {"key": "dst",     "flag": "",     "type": "text", "default": "{output}", "use": "fixed"}
+  ]
 }
 ```
 
 | Field | Rule |
 |---|---|
+| schema | Always `1`. |
 | id | lowercase `category.what`, letters/digits/hyphens, e.g. `video.to-gif`. Unique and stable forever. |
 | label | What the person sees in the list. Plain words, say the result: "Video to GIF (small)". |
 | group | Required. The first dropdown: "Video", "Audio", "Image", ... Reuse an existing group when one fits (list_conversions). |
 | tool | Must be a tool PeelConvert knows. Today that means `ffmpeg` (see list_tools). |
 | inputs | File extensions accepted, lowercase, no dot. Leave out or `[]` for "any file". |
-| output_ext | Extension of the file written, no dot. It decides the container format. |
-| command | The tool's arguments as a list. Each list item is exactly one argument. |
+| output | `{"extension": "ogg"}`: the extension of the file written, no dot. It decides the container format. Optional `"name"`: the file name without its extension, default `"{input.stem}"` (e.g. `"{input.stem}_small"`). |
+| args | The tool's whole command line, in order, one arg per entry (below). |
 
-No other keys are allowed (a typo is rejected). Do not use `class` or `args`.
+No other keys are allowed (a typo is rejected). Do not use `class` or `kind`.
 
-## Rules for `command`
+## Args
 
-- It must contain `{input}` and `{output}` as WHOLE items. There is no shell, so spaces in file
-  names are safe and you never need quotes. Never build one long string.
+Each arg puts its `flag` and then its value on the command line, in the order of the list.
+
+| Field | Rule |
+|---|---|
+| key | A short identifier (letters, digits, `_`), unique in the op. Not `input`, `output`, `op`, `values`. |
+| flag | What goes on the command line. Default `-<key>`. `""` for a value with no flag (the output). |
+| type | `arg` (the flag alone), `bool`, `text`, `int`, `float`, `choice` (with `"choices": [...]`). |
+| default | The starting value. Required except for `text` (default `""`) and `arg` (none). |
+| use | `"fixed"`: always on, the person cannot change it. `"always"`: always on, the person can change the value. `"on"` (default) / `"off"`: the person can switch it off / on and change the value. |
+| min, max | Optional limits for `int` / `float`. |
+| true, false | For `bool`: the text written for each value (default `"1"` / `"0"`). |
+| label | Plain words for the settings window. Give one to every arg that is not fixed. |
+
+Text values may use format fields: `{input}` (the input file), `{output}` (the file to write),
+`{input.stem}` (the input's name without its extension), `{op.label}`, and `{<key>}` for another
+arg's value. Write `{{` and `}}` for literal braces.
+
+## Rules for args
+
+- The input is a fixed `text` arg with `"flag": "-i"` and `"default": "{input}"`. The output is the
+  LAST arg: fixed, `"flag": ""`, `"default": "{output}"`. Exactly one arg writes `{output}`.
+- Each arg is one argument: there is no shell, so spaces in file names are safe and you never need
+  quotes. Never put a flag and its value in one text.
+- Make fixed everything without which the op is no longer itself (the codec, the input, the output).
+  Expose what a person would reasonably change (quality, a preset, a size) as `always` or `on`, with a
+  `label` and sensible `min` / `max` or `choices`.
 - Do NOT add `-y`, `-nostdin`, `-hide_banner`, `-nostats` or `-progress`: the app adds them.
 - `{output}` is a temporary file with the right extension. If the extension alone is ambiguous,
-  add `-f <format>` just before `{output}`.
-- Do not write absolute paths or `..` anywhere in `command`; the app chooses where files go.
+  add a fixed `-f <format>` arg just before the output.
+- Do not write absolute paths or `..` anywhere; the app chooses where files go.
 - One output only. Do not add extra output files.
 - The bundled ffmpeg is an LGPL build: it has NO libx264, libx265 or libfdk_aac. Do not assume
   an encoder exists; check with tool_capabilities (what="encoders", contains="x264") first.
@@ -63,13 +96,13 @@ No other keys are allowed (a typo is rejected). Do not use `class` or `args`.
 - Same-format conversions (mp4 -> mp4) are fine (e.g. "shrink video"); the app refuses to
   overwrite the input.
 
-## Useful ffmpeg patterns
+## Useful ffmpeg patterns (as flag value pairs between the input and the output)
 
-- Audio only from video: `-i {input} -vn -c:a libmp3lame -q:a 2 {output}`
+- Audio only from video: `-vn`, `-c:a libmp3lame`, `-q:a 2`
 - Scale to 720p keeping aspect: `-vf scale=-2:720`
-- Video to animated GIF: `-i {input} -vf fps=12,scale=480:-1:flags=lanczos -loop 0 {output}`
-- Image resize: `-i {input} -vf scale=1024:-1 {output}`
-- Image sequence frame / thumbnail: `-i {input} -ss 00:00:01 -frames:v 1 {output}`
+- Video to animated GIF: `-vf fps=12,scale=480:-1:flags=lanczos`, `-loop 0`
+- Image resize: `-vf scale=1024:-1`
+- Image sequence frame / thumbnail: `-ss 00:00:01`, `-frames:v 1`
 - Copy streams without re-encoding: `-c copy`
 - Strip metadata: `-map_metadata -1`
 

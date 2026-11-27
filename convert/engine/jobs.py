@@ -12,18 +12,22 @@ Properties of an OpJob (all strings):
     op           id of a registered op
     input        full path of the source file
     output       full path of the file to write; empty until the output directory is resolved
+    args         the arg values the job was added with, as JSON ({key: {"on", "value"}};
+                 empty = the definition's defaults).  args.job_form() makes it
     conflict     set by the app when another queued file would write the same output
 """
+import json
 import os
 import re
 import threading
 
 from PeelCore import work
 
+from . import args as arglib
 from . import paths, tools
 from .op import OpError
 from .registry import registry
-from .run import Cancelled, run_job
+from .run import Cancelled, job_spec, run_job
 
 OP_JOB_TYPE = "job.op"
 INSTALL_JOB_TYPE = "job.install"
@@ -46,6 +50,17 @@ def apply_limits(executor, limits=None):
 
 def _prop(job, name, default=""):
     return job.properties().value(name, default)
+
+
+def job_settings(op, job):
+    """The job's arg values (its `args` property), resolved against `op`.  Raises
+    args.ArgError when they don't fit the op (it changed since the job was added)."""
+    text = _prop(job, "args")
+    try:
+        given = json.loads(text) if text else {}
+    except ValueError:
+        raise arglib.ArgError("the job's args are not valid JSON") from None
+    return arglib.resolve(op, given, strict=True)
 
 
 class OpJob(work.Job):
@@ -75,7 +90,14 @@ class OpJob(work.Job):
         reason = op.unavailable()
         if reason:
             problems.append(reason)
-        problems += paths.check_output(source, _prop(self, "output"))
+        output = _prop(self, "output")
+        try:
+            settings = job_settings(op, self)
+            if output:
+                job_spec(op, source, output, "", settings)       # format fields fill in
+        except (arglib.ArgError, OpError) as exc:
+            problems.append("args: %s" % exc)
+        problems += paths.check_output(source, output)
         conflict = _prop(self, "conflict")
         if conflict:
             problems.append(conflict)
@@ -86,10 +108,9 @@ class OpJob(work.Job):
     # ---- running ------------------------------------------------------------------
     def start(self, inputs, upstream):
         op = registry.get(_prop(self, "op"))
-        exe = tools.tool_path(op.tool)
-        source, output = _prop(self, "input"), _prop(self, "output")
+        source = _prop(self, "input")
         self._cancel.clear()
-        threading.Thread(target=self._run, args=(op, source, output, exe), daemon=True,
+        threading.Thread(target=self._run, args=(op, source), daemon=True,
                          name="job-" + os.path.basename(source)).start()
 
     def onCancel(self):
@@ -109,13 +130,14 @@ class OpJob(work.Job):
     def _log(self, stream, text):
         self.log(work.LogStream.Stderr if stream == "stderr" else work.LogStream.Stdout, text)
 
-    def _run(self, op, source, output, exe):
+    def _run(self, op, source):
         """Worker thread: run.run_job() with the job as its callbacks."""
         try:
             try:
-                written = run_job(op, source, output, exe, log=self._log,
-                                         progress=self.setProgress, status=self.setStatus,
-                                         cancel=self._cancel, on_process=self._track)
+                spec = job_spec(op, source, _prop(self, "output"), tools.tool_path(op.tool),
+                                job_settings(op, self))
+                written = run_job(op, spec, log=self._log, progress=self.setProgress,
+                                  status=self.setStatus, cancel=self._cancel, on_process=self._track)
             finally:
                 self._track(None)
             out = work.Params()
@@ -123,7 +145,7 @@ class OpJob(work.Job):
             self.complete(out)
         except Cancelled:
             self.acknowledgeCancel()
-        except OpError as exc:          # the tool failed, or a python op said why
+        except (OpError, arglib.ArgError) as exc:     # the tool failed, or a python op said why
             self.log(work.LogStream.Stderr, str(exc))
             self.fail(str(exc))
         except Exception as exc:        # never leave the job RUNNING

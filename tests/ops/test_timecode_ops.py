@@ -7,7 +7,7 @@ from fractions import Fraction
 from pathlib import Path
 
 from convert import Op, registry
-from convert.engine.run import run_job
+from convert.engine.run import job_spec, run_job
 from convert.media import wav
 
 
@@ -40,6 +40,7 @@ class DefinitionTests(unittest.TestCase):
         self.assertEqual(d["video.burn-in-timecode"]["values"], ["tc_start", "tc_rate", "video_rate"])
         self.assertEqual(d["audio.export-bwf"]["values"], ["tc_start", "tc_rate"])
         self.assertEqual(d["video.to-mp4"]["values"], [])
+        self.assertEqual([a["key"] for a in d["video.burn-in-timecode"]["args"]], ["bitrate"])
 
     def test_unknown_value_is_a_problem(self):
         c = Op()
@@ -50,10 +51,11 @@ class DefinitionTests(unittest.TestCase):
         seen = {}
 
         class Echo(Op):
-            id, label, group, output_ext, kind = "echo", "Echo", "G", "txt", "python"
+            id, label, group, kind = "echo", "Echo", "G", "python"
+            output = {"extension": "txt"}
             values = ("tc_start",)
 
-            def run(self, job, cancel, on_process=None):
+            def run(self, job, cancel, on_process=None, **args):
                 seen.update(job.values)
                 Path(job.output).write_text("x")
                 job.details["used"] = job.values.get("tc_start")
@@ -61,12 +63,11 @@ class DefinitionTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             src = os.path.join(tmp, "a.mov")
             Path(src).write_text("v")
-            details = {}
-            run_job(Echo(), src, os.path.join(tmp, "a.txt"), "tool",
-                           values={"tc_start": "01:00:00:00", "video_rate": "25", "tc_rate": ""},
-                           details=details)
+            spec = job_spec(Echo(), src, os.path.join(tmp, "a.txt"), "tool",
+                            values={"tc_start": "01:00:00:00", "video_rate": "25", "tc_rate": ""})
+            run_job(Echo(), spec)
         self.assertEqual(seen, {"tc_start": "01:00:00:00"})    # only what it declares, nothing empty
-        self.assertEqual(details, {"used": "01:00:00:00"})
+        self.assertEqual(spec.details, {"used": "01:00:00:00"})
 
 
 if __name__ == "__main__":

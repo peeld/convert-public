@@ -21,6 +21,26 @@ class ShippedTests(unittest.TestCase):
         meta = r.get("media.meta")
         self.assertEqual(meta.output_name("/x/clip.mov"), "clip.mov.meta")
 
+    def test_every_shipped_op_is_schema_1_and_renders(self):
+        """Each command op renders with its input first and its output last, and the
+        user-settable args all have labels for the editor."""
+        import json
+        from convert.engine.run import job_spec
+        r = engine_registry.registry
+        r.load_all()
+        for path in folders.shipped_dir().rglob("*.json"):
+            for entry in json.loads(path.read_text(encoding="utf-8")):
+                self.assertEqual(entry.get("schema"), 1, entry["id"])
+        for op in r.all():
+            for arg in op.describe()["args"]:
+                if arg["use"] != "fixed":
+                    self.assertTrue(arg.get("label"), (op.id, arg["key"]))
+            if op.kind != "command":
+                continue
+            spec = job_spec(op, "/v/in.x", "/o/out." + op.output_spec()["extension"], "ffmpeg")
+            self.assertEqual(spec.arg_list[:2], ["-i", "/v/in.x"], op.id)
+            self.assertEqual(spec.arg_list[-1], spec.output, op.id)
+
     def test_layout_is_one_folder_per_tool(self):
         """Every shipped op sits in the folder named after its tool, and ids carry no tool name."""
         r = engine_registry.registry

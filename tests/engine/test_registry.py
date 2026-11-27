@@ -10,6 +10,7 @@ from convert import JobSpec
 from convert.engine import registry as engine_registry
 from convert.engine.folders import user_ops_dir
 from convert.engine.registry import OpRegistry
+from tests import support
 
 
 class LoadingTests(unittest.TestCase):
@@ -29,9 +30,9 @@ class LoadingTests(unittest.TestCase):
         return r
 
     def test_json_object_and_list(self):
-        self.write("a.json", """{"id":"a","label":"A","group":"G","output_ext":"x","command":["{input}","{output}"]}""")
-        self.write("b.json", """[{"id":"b","label":"B","group":"G","output_ext":"y","command":["{input}","{output}"]},
-                                 {"id":"c","label":"C","group":"G","output_ext":"z","command":["{input}","{output}"]}]""")
+        self.write("a.json", """{"id":"a","label":"A","group":"G","schema":1,"output":{"extension":"x"},"args":[{"key":"i","flag":"","type":"text","default":"{input}","use":"fixed"},{"key":"o","flag":"","type":"text","default":"{output}","use":"fixed"}]}""")
+        self.write("b.json", """[{"id":"b","label":"B","group":"G","schema":1,"output":{"extension":"y"},"args":[{"key":"i","flag":"","type":"text","default":"{input}","use":"fixed"},{"key":"o","flag":"","type":"text","default":"{output}","use":"fixed"}]},
+                                 {"id":"c","label":"C","group":"G","schema":1,"output":{"extension":"z"},"args":[{"key":"i","flag":"","type":"text","default":"{input}","use":"fixed"},{"key":"o","flag":"","type":"text","default":"{output}","use":"fixed"}]}]""")
         self.assertEqual([c.id for c in self.load().all()], ["a", "b", "c"])
 
     def test_folders_are_walked_and_same_named_files_do_not_collide(self):
@@ -41,10 +42,10 @@ class LoadingTests(unittest.TestCase):
                 from convert import Op
 
                 class Thing(Op):
-                    label, group, output_ext, command = "T", "G", "t", ("{input}", "{output}")
+                    label, group, output, args = "T", "G", {"extension": "t"}, [{"key": "i", "type": "arg"}]
                     marker = %r
             """ % folder)
-            self.write(folder + "/info.json", '{"id": "%s", "label": "X", "class": "info.Thing"}' % op_id)
+            self.write(folder + "/info.json", '{"schema": 1, "id": "%s", "label": "X", "class": "info.Thing"}' % op_id)
         (self.dir / "__pycache__").mkdir()
         self.write("__pycache__/skip.json", '{"id": "skipped"}')
         r = self.load()
@@ -55,29 +56,33 @@ class LoadingTests(unittest.TestCase):
 
     def test_one_definition_from_a_dict(self):
         r = OpRegistry()
-        r.add_json({"id": "d", "label": "D", "group": "G", "output_ext": "x", "command": ["{input}", "{output}"]})
-        r.add_json({"id": "e", "label": "E", "group": "G", "class": "nowhere.Thing"})
+        r.add_json({"schema": 1, "id": "d", "label": "D", "group": "G", "output": {"extension": "x"},
+                    "args": support.IO_ARGS})
+        r.add_json({"schema": 1, "id": "e", "label": "E", "group": "G", "class": "nowhere.Thing"})
+        r.add_json({"id": "f", "label": "F", "group": "G", "output": {"extension": "x"}, "args": support.IO_ARGS})
         self.assertEqual(r.all_ids(), ["d"])
         self.assertIn("cannot find class nowhere.Thing", r.problems[0])
+        self.assertIn('needs "schema": 1', r.problems[1])
 
     def test_bad_definitions_are_skipped_and_reported(self):
-        self.write("bad.json", """[{"id":"x","label":"X","group":"G","output_ext":"x"},
-                                   {"id":"y","label":"Y","group":"G","output_ext":"y","command":["{input}","{output}"],"bogus":1},
-                                   {"id":"ok","label":"OK","group":"G","output_ext":"o","command":["{input}","{output}"]}]""")
+        self.write("bad.json", """[{"schema":1,"id":"x","label":"X","group":"G","output":{"extension":"x"}},
+                                   {"id":"y","label":"Y","group":"G","schema":1,"output":{"extension":"y"},"args":[{"key":"i","flag":"","type":"text","default":"{input}","use":"fixed"},{"key":"o","flag":"","type":"text","default":"{output}","use":"fixed"}],"bogus":1},
+                                   {"id":"ok","label":"OK","group":"G","schema":1,"output":{"extension":"o"},"args":[{"key":"i","flag":"","type":"text","default":"{input}","use":"fixed"},{"key":"o","flag":"","type":"text","default":"{output}","use":"fixed"}]}]""")
         self.write("broken.json", "{not json")
         r = self.load()
         self.assertEqual([c.id for c in r.all()], ["ok"])
         self.assertEqual(len(r.problems), 3)
 
     def test_json_output_and_version(self):
-        self.write("v.json", """[{"id":"v","label":"V","group":"G","output_ext":"mov","output":"{stem}.tc.mov",
-                                  "version":2,"command":["{input}","{output}"]},
-                                 {"id":"n","label":"N","group":"G","output_ext":"x","output":5,"command":["{input}","{output}"]}]""")
+        self.write("v.json", """[{"schema":1,"id":"v","label":"V","group":"G","output":{"name":"{input.stem}.tc","extension":"mov"},
+                                  "version":2,"args":[{"key":"i","flag":"","type":"text","default":"{input}","use":"fixed"},{"key":"o","flag":"","type":"text","default":"{output}","use":"fixed"}]},
+                                 {"schema":1,"id":"n","label":"N","group":"G","output":"{stem}.x","args":[{"key":"i","flag":"","type":"text","default":"{input}","use":"fixed"},{"key":"o","flag":"","type":"text","default":"{output}","use":"fixed"}]}]""")
         r = self.load()
         v = r.get("v")
         self.assertEqual((v.version, v.output_name("a.mov")), (2, "a.tc.mov"))
         self.assertIsNone(r.get("n"))
         self.assertEqual(len(r.problems), 1)
+        self.assertIn("output must be an object", r.problems[0])
 
     def test_python_file_registers_with_decorator(self):
         self.write("mine.py", """
@@ -88,8 +93,8 @@ class LoadingTests(unittest.TestCase):
                 id = "mine"
                 label = "Mine"
                 group = "G"
-                output_ext = "m"
-                command = ("{input}", "{output}")
+                output = {"extension": "m"}
+                args = [{"key": "i", "type": "arg"}]
         """)
         r = OpRegistry()
         old = engine_registry.registry
@@ -101,9 +106,9 @@ class LoadingTests(unittest.TestCase):
         self.assertIsNotNone(r.get("mine"))
 
     def test_a_missing_or_blank_group_is_rejected(self):
-        self.write("g.json", """[{"id":"n","label":"N","output_ext":"x","command":["{input}","{output}"]},
-                                 {"id":"b","label":"B","group":"  ","output_ext":"x","command":["{input}","{output}"]},
-                                 {"id":"ok","label":"OK","group":"Audio","output_ext":"x","command":["{input}","{output}"]}]""")
+        self.write("g.json", """[{"id":"n","label":"N","schema":1,"output":{"extension":"x"},"args":[{"key":"i","flag":"","type":"text","default":"{input}","use":"fixed"},{"key":"o","flag":"","type":"text","default":"{output}","use":"fixed"}]},
+                                 {"id":"b","label":"B","group":"  ","schema":1,"output":{"extension":"x"},"args":[{"key":"i","flag":"","type":"text","default":"{input}","use":"fixed"},{"key":"o","flag":"","type":"text","default":"{output}","use":"fixed"}]},
+                                 {"id":"ok","label":"OK","group":"Audio","schema":1,"output":{"extension":"x"},"args":[{"key":"i","flag":"","type":"text","default":"{input}","use":"fixed"},{"key":"o","flag":"","type":"text","default":"{output}","use":"fixed"}]}]""")
         r = self.load()
         self.assertIsNone(r.get("n"))
         self.assertIsNone(r.get("b"))
@@ -116,18 +121,18 @@ class LoadingTests(unittest.TestCase):
             from convert import Op
 
             class Doubler(Op):
-                def build_command(self, job):
-                    return ["--twice", job.input, job.output]
+                def build_command(self, spec, **args):
+                    return ["--twice", spec.input, spec.output]
         """)
-        self.write("c.json", """{"id":"d","label":"D","group":"G","output_ext":"d","inputs":["wav"],"class":"custom.Doubler"}""")
+        self.write("c.json", """{"schema":1,"id":"d","label":"D","group":"G","output":{"extension":"d"},"inputs":["wav"],"class":"custom.Doubler"}""")
         c = self.load().get("d")
         self.assertIsNotNone(c)
         self.assertEqual(c.build_command(JobSpec("i", "o")), ["--twice", "i", "o"])
 
     def test_later_folder_replaces_same_id(self):
-        self.write("a.json", """{"id":"a","label":"First","group":"G","output_ext":"x","command":["{input}","{output}"]}""")
+        self.write("a.json", """{"id":"a","label":"First","group":"G","schema":1,"output":{"extension":"x"},"args":[{"key":"i","flag":"","type":"text","default":"{input}","use":"fixed"},{"key":"o","flag":"","type":"text","default":"{output}","use":"fixed"}]}""")
         other = Path(tempfile.mkdtemp())
-        (other / "a.json").write_text("""{"id":"a","label":"Second","group":"G","output_ext":"x","command":["{input}","{output}"]}""")
+        (other / "a.json").write_text("""{"id":"a","label":"Second","group":"G","schema":1,"output":{"extension":"x"},"args":[{"key":"i","flag":"","type":"text","default":"{input}","use":"fixed"},{"key":"o","flag":"","type":"text","default":"{output}","use":"fixed"}]}""")
         r = OpRegistry()
         r.load_dir(self.dir)
         r.load_dir(other)
@@ -160,10 +165,10 @@ class UserPythonTests(unittest.TestCase):
         some = shipped_id.all()[0].id
         user = Path(self.tmp.name) / "u"
         user.mkdir()
-        (user / "x.json").write_text(json.dumps({"id": some, "label": "Mine", "group": "G", "output_ext": "x",
-                                                 "command": ["{input}", "{output}"]}))
-        (user / "y.json").write_text(json.dumps({"id": "brand.new", "label": "New", "group": "G", "output_ext": "x",
-                                                 "command": ["{input}", "{output}"]}))
+        (user / "x.json").write_text(json.dumps({"id": some, "label": "Mine", "group": "G", "output": {"extension": "x"}, "schema": 1,
+                                                 "args": support.IO_ARGS}))
+        (user / "y.json").write_text(json.dumps({"id": "brand.new", "label": "New", "group": "G", "output": {"extension": "x"}, "schema": 1,
+                                                 "args": support.IO_ARGS}))
         r = OpRegistry()
         r.load_all([user])
         self.assertEqual(r.get(some).label, "Mine")

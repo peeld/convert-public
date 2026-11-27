@@ -1,12 +1,15 @@
 """Running one op on one file, with no work framework around it.
 
-    run_job(op, source, output, tool_path, log=..., progress=..., status=...,
-                   cancel=threading.Event(), on_process=..., values=None, details=None) -> output
+    spec = job_spec(op, source, output, tool_path, settings=None, values=None)
+    run_job(op, spec, log=..., progress=..., status=..., cancel=threading.Event(),
+            on_process=..., timeout=None) -> output
 
-It writes a temporary file beside `output` (paths.temp_name), renames it to `output`
-when the tool succeeded, and removes it otherwise.  OpJob (jobs.py) runs it on a
-worker thread and turns the callbacks into the job's log, progress and status; a
-worker process or a script can call it the same way.
+job_spec() fills in the op's args for one file (engine/args.py) and gives the JobSpec the op
+receives: the tool writes a temporary file beside `output` (paths.temp_name, spec.output).
+run_job() runs it, renames the temp file to `output` when the tool succeeded, and removes it
+otherwise.  OpJob (jobs.py) runs it on a worker thread and turns the callbacks into the job's
+log, progress and status; a worker process, a script or the agent's trial run calls it the
+same way.
 
 Callbacks (each optional, called from the calling thread or a reader thread):
     log(stream, text)     stream is "stdout" or "stderr"
@@ -14,12 +17,14 @@ Callbacks (each optional, called from the calling thread or a reader thread):
     status(text)          a short line for a UI
     on_process(proc)      every child process, so a canceller can terminate() it
 
+settings: the job's arg values (args.resolve() form; None = the definition's defaults).
 values: what the caller knows about the file (engine.op.VALUES), given to the op in
-JobSpec.values (only the names it declares).  details: a dict the op's run() fills with
-what to keep about the run (JobSpec.details).
+JobSpec.values (only the names it declares).  The op's run() fills JobSpec.details with what
+to keep about the run.
 
 Outcome: returns `output`; raises Cancelled when `cancel` was set (nothing written),
-OpError with a message for the user when it failed (nothing written).
+OpError with a message for the user when it failed or ran longer than `timeout` seconds
+(nothing written).
 
 No PeelCore and no Qt here.
 """
@@ -29,6 +34,7 @@ import re
 import subprocess
 import threading
 
+from . import args as arglib
 from . import paths
 from .op import TOOL_FLAGS, JobSpec, OpError
 
@@ -44,13 +50,50 @@ def _none(*_):
     pass
 
 
-def run_job(op, source, output, tool_path, log=None, progress=None, status=None,
-                   cancel=None, on_process=None, values=None, details=None):
+def job_spec(op, source, output, tool_path="", settings=None, values=None):
+    """The JobSpec for running `op` on `source` to write `output` (the final path).
+    Raises OpError when an arg value or a format field is bad."""
+    temp = paths.temp_name(output)
+    given = {k: v for k, v in (values or {}).items() if k in op.values and v not in (None, "")}
+    try:
+        settings = arglib.resolve(op, settings, strict=True)
+        fields, typed, argv = arglib.fill(op, source, output, settings, given, write_to=temp)
+    except arglib.ArgError as exc:
+        raise OpError(str(exc)) from None
+    return JobSpec(input=source, output=temp, tool_path=tool_path or "", values=given,
+                   args=typed, arg_list=argv, fields=fields)
+
+
+def final_output(spec):
+    """The final path a spec's temp output is renamed to."""
+    out = spec.fields.get("output") or {}
+    return os.path.join(out.get("dir", ""), out.get("basename", ""))
+
+
+def run_job(op, spec, log=None, progress=None, status=None, cancel=None, on_process=None, timeout=None):
     log, progress, status, on_process = log or _none, progress or _none, status or _none, on_process or _none
     cancel = cancel or threading.Event()
-    given = {k: v for k, v in (values or {}).items() if k in op.values and v not in (None, "")}
-    spec = JobSpec(input=source, output=paths.temp_name(output), tool_path=tool_path,
-              values=given, details=details if details is not None else {})
+    output = final_output(spec)
+    timer, timed_out = None, threading.Event()
+    if timeout:
+        procs, given_on_process = [], on_process
+
+        def on_process(proc):
+            procs.append(proc)
+            given_on_process(proc)
+
+        def expire():
+            timed_out.set()
+            cancel.set()
+            for proc in procs:
+                try:
+                    if proc.poll() is None:
+                        proc.terminate()
+                except OSError:
+                    pass
+        timer = threading.Timer(timeout, expire)
+        timer.daemon = True
+        timer.start()
     try:
         os.makedirs(os.path.dirname(spec.output), exist_ok=True)
         if op.kind == "python":
@@ -58,20 +101,29 @@ def run_job(op, source, output, tool_path, log=None, progress=None, status=None,
         else:
             code, tail = _run_tool(op, spec, log, progress, status, cancel, on_process)
         if cancel.is_set():
-            log("stdout", "cancelled")
-            status("Cancelled")
             raise Cancelled()
         if code != 0:
             raise OpError("%s exited with code %d: %s" % (op.tool, code, " | ".join(tail[-3:])))
+        if not os.path.exists(spec.output):
+            raise OpError("%s finished without writing the output" % op.tool)
         if os.path.exists(output):
             raise OpError("output exists")
         status("Finishing")
         os.replace(spec.output, output)
     except BaseException:
         _remove(spec.output)
+        if timed_out.is_set():
+            log("stderr", "timed out after %g seconds" % timeout)
+            status("Timed out")
+            raise OpError("timed out after %g seconds" % timeout) from None
         if cancel.is_set():
+            log("stdout", "cancelled")
+            status("Cancelled")
             raise Cancelled() from None
         raise
+    finally:
+        if timer is not None:
+            timer.cancel()
     log("stdout", "wrote " + output)
     status("Done")
     return output
@@ -87,7 +139,7 @@ def _run_python(op, spec, log, status, cancel, on_process):
         if cancel.is_set():
             proc.terminate()
 
-    op.run(spec, cancel, track)
+    op.run(spec, cancel, track, **spec.args)
     return 0, []
 
 
@@ -134,7 +186,7 @@ class _Progress:
 
 def _run_tool(op, spec, log, progress, status, cancel, on_process):
     argv = [spec.tool_path, *TOOL_FLAGS]
-    argv += op.build_command(spec)
+    argv += op.build_command(spec, **spec.args)
     log("stdout", "run: " + " ".join(argv))
     status("Running")
     proc = subprocess.Popen(argv, stdout=subprocess.PIPE, stderr=subprocess.PIPE,

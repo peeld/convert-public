@@ -14,7 +14,7 @@ class PathRuleTests(unittest.TestCase):
 
     def plan(self, conv, out_text, existing=("C:\\v",)):
         exists = lambda p: ntpath.normcase(ntpath.normpath(p)) in {ntpath.normcase(e) for e in existing}
-        return paths.output_path(conv, self.src, out_text, self.pm, exists)
+        return paths.output_path(conv, self.src, out_text, pm=self.pm, exists=exists)
 
     def test_blank_is_the_source_folder(self):
         d, out = self.plan(mp4(), "")
@@ -23,7 +23,7 @@ class PathRuleTests(unittest.TestCase):
 
     def test_blank_same_extension_is_rejected(self):
         c = mp4()
-        c.output_ext = "mov"
+        c.output = {"extension": "mov"}
         _, out = self.plan(c, "")
         self.assertEqual(paths.check_output(self.src, out, self.pm, lambda p: False),
                          ["output would overwrite its input"])
@@ -52,7 +52,7 @@ class PathRuleTests(unittest.TestCase):
 
     def test_same_folder_same_extension_via_full_path(self):
         c = mp4()
-        c.output_ext = "mov"
+        c.output = {"extension": "mov"}
         _, out = self.plan(c, "C:\\v")
         self.assertEqual(paths.check_output(self.src, out, self.pm, lambda p: False),
                          ["output would overwrite its input"])
@@ -63,9 +63,9 @@ class PathRuleTests(unittest.TestCase):
         self.assertEqual(paths.check_output(self.src, "C:\\v\\a.mp4", self.pm, lambda p: True), ["output exists"])
 
     def test_posix_paths_work_too(self):
-        d, out = paths.output_path(mp4(), "/v/a.mov", "out", posixpath, lambda p: True)
+        d, out = paths.output_path(mp4(), "/v/a.mov", "out", pm=posixpath, exists=lambda p: True)
         self.assertEqual(out, "/v/out/a.mp4")
-        d, out = paths.output_path(mp4(), "/v/a.mov", "/x/y", posixpath, lambda p: False)
+        d, out = paths.output_path(mp4(), "/v/a.mov", "/x/y", pm=posixpath, exists=lambda p: False)
         self.assertEqual(out, "/x/y/a.mp4")
         self.assertTrue(d.ask)
 

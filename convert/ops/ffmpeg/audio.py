@@ -18,8 +18,7 @@ class ExportWav(Op):
     kind = "python"
     tool = "ffmpeg"
     inputs = probe.VIDEO_EXTENSIONS
-    output_ext = "wav"
-    output = "{stem}.wav"
+    output = {"extension": "wav"}
     values = ("tc_start", "tc_rate")
 
     @staticmethod
@@ -27,7 +26,7 @@ class ExportWav(Op):
         name = app_name()
         return ["-metadata", "encoded_by=" + name, "-metadata", "originator=" + name] if name else []
 
-    def run(self, spec, cancel, on_process=None):
+    def run(self, spec, cancel, on_process=None, **args):
         try:
             values = probe.fill_values(spec.values, spec.input, self.values, cancel, on_process)
         except probe.ProbeError as exc:

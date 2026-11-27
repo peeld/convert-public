@@ -20,7 +20,7 @@ import sys
 from pathlib import Path
 
 from .folders import shipped_dir
-from .op import JSON_FIELDS, Op
+from .op import JSON_FIELDS, SCHEMA, Op
 
 
 def walk(folder, pattern):
@@ -132,10 +132,16 @@ class OpRegistry:
         if unknown:
             self.problems.append("%s: unknown field(s) %s" % (label, ", ".join(unknown)))
             return
-        if "output" in entry and not isinstance(entry["output"], str):
-            self.problems.append("%s: output must be a string" % label)
+        if entry.get("schema") != SCHEMA:
+            self.problems.append('%s: needs "schema": %d' % (label, SCHEMA))
             return
-        for name in ("inputs", "command", "values"):
+        if "output" in entry and not isinstance(entry["output"], dict):
+            self.problems.append('%s: output must be an object: {"name": ..., "extension": ...}' % label)
+            return
+        if "args" in entry and not isinstance(entry["args"], list):
+            self.problems.append("%s: args must be a list" % label)
+            return
+        for name in ("inputs", "values"):
             value = entry.get(name)
             if value is not None and not (isinstance(value, list) and all(isinstance(v, str) for v in value)):
                 self.problems.append("%s: %s must be a list of strings" % (label, name))
@@ -154,7 +160,7 @@ class OpRegistry:
         for name in JSON_FIELDS:
             if name in entry and name != "class":
                 value = entry[name]
-                setattr(op, name, tuple(value) if name in ("inputs", "command", "values") else value)
+                setattr(op, name, tuple(value) if name in ("inputs", "values") else value)
         self.register(op, label)
 
     @staticmethod

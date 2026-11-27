@@ -16,14 +16,16 @@ import hashlib
 import json
 import os
 import re
+import string
 import subprocess
 import tempfile
 import threading
 from pathlib import Path
 
+from ..engine import args as arglib
 from ..engine import tools
 from ..engine.folders import shipped_dir, user_ops_dir
-from ..engine.op import TOOL_FLAGS
+from ..engine.op import SCHEMA, TOOL_FLAGS
 from ..engine.registry import OpRegistry, walk
 from . import guide, trial
 
@@ -32,7 +34,7 @@ _ID = re.compile(r"^[a-z][a-z0-9-]*(\.[a-z0-9][a-z0-9-]*)+$")
 _EXT = re.compile(r"^[a-z0-9]{1,10}$")
 _PATHY = re.compile(r"^([A-Za-z]:[\\/]|[\\/]|~)|(^|[\\/])\.\.([\\/]|$)|^file:", re.I)
 _PY_ID = re.compile(r"^\s*id\s*=\s*[\"']([^\"']+)[\"']", re.M)
-_ALLOWED_FIELDS = ("id", "label", "group", "tool", "inputs", "output_ext", "command")
+_ALLOWED_FIELDS = ("schema", "id", "label", "group", "tool", "inputs", "output", "args")
 _NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
 _lock = threading.RLock()          # one save/delete/test at a time
@@ -102,7 +104,7 @@ def ai_conversions():
 
 def _summary(conv, origin):
     return {"id": conv.id, "label": conv.label, "group": conv.group, "tool": conv.tool,
-            "inputs": list(conv.inputs), "output_ext": conv.output_ext, "command": list(conv.command),
+            "inputs": list(conv.inputs), "output": conv.output_spec(), "args": arglib.arg_defs(conv),
             "origin": origin}
 
 
@@ -127,7 +129,7 @@ def list_conversions(args):
     items = [c for c in _all_conversions()
              if (not group or c["group"].lower() == group)
              and (not query or query in (c["id"] + " " + c["label"] + " " + " ".join(c["inputs"])
-                                         + " " + c["output_ext"]).lower())]
+                                         + " " + c["output"]["extension"]).lower())]
     return {"count": len(items), "conversions": items,
             "note": "Conversions written in code (for example metadata extraction) are not listed."}
 
@@ -201,17 +203,60 @@ def _definition(args, key="definition"):
 
 def _normalise(entry):
     entry = dict(entry)
-    for key in ("id", "label", "group", "tool", "output_ext"):
+    for key in ("id", "label", "group", "tool"):
         if isinstance(entry.get(key), str):
             entry[key] = entry[key].strip()
     if isinstance(entry.get("id"), str):
         entry["id"] = entry["id"].lower()
-    if isinstance(entry.get("output_ext"), str):
-        entry["output_ext"] = entry["output_ext"].lower().lstrip(".")
+    if isinstance(entry.get("output"), dict) and isinstance(entry["output"].get("extension"), str):
+        entry["output"] = dict(entry["output"], extension=entry["output"]["extension"].strip().lower().lstrip("."))
     if isinstance(entry.get("inputs"), list):
         entry["inputs"] = [e.lower().lstrip(".") if isinstance(e, str) else e for e in entry["inputs"]]
     entry.setdefault("tool", "ffmpeg")
+    entry.setdefault("schema", SCHEMA)
     return entry
+
+
+def _arg_texts(arg):
+    """The texts of one arg an agent wrote that end up on the command line."""
+    out = [arg.get("flag")] if arg.get("flag") else []
+    if arg.get("type") == "text":
+        out.append(arg.get("default", ""))
+    elif arg.get("type") == "choice":
+        out += list(arg.get("choices", ()))
+    return [t for t in out if isinstance(t, str)]
+
+
+def _check_args(conv, problems, warnings):
+    """Rules for an AI-written op's args, on top of the engine's checks."""
+    outputs = 0
+    has_input = False
+    for arg in arglib.arg_defs(conv):
+        texts = _arg_texts(arg)
+        refs = []
+        for text in texts:
+            refs += arglib.references(text)
+            if text in TOOL_FLAGS:
+                problems.append("arg %r must not use %r: PeelConvert adds that itself" % (arg["key"], text))
+            bare = "".join(lit for lit, _, _, _ in string.Formatter().parse(text))
+            if _PATHY.search(bare):
+                problems.append("arg %r: %r looks like a file path; use only {input} and {output}" % (arg["key"], text))
+        writes = [r for r in refs if r[0] == "output" and r[1] in (None, "fullpath")]
+        if writes:
+            outputs += len(writes)
+            if arg["use"] != "fixed":
+                problems.append("arg %r writes {output}: make it \"use\": \"fixed\"" % arg["key"])
+        if any(r[0] == "input" and r[1] in (None, "fullpath") for r in refs):
+            has_input = True
+            if arg["use"] != "fixed":
+                problems.append("arg %r reads {input}: make it \"use\": \"fixed\"" % arg["key"])
+            if conv.tool == "ffmpeg" and arg["flag"] != "-i":
+                warnings.append("arg %r reads {input} without the flag '-i'; ffmpeg needs '-i'" % arg["key"])
+    if outputs != 1:
+        problems.append("{output} must appear exactly once, in a fixed arg at the end (\"flag\": \"\")")
+    if not has_input:
+        warnings.append("no arg reads {input}: ffmpeg needs {\"key\": \"src\", \"flag\": \"-i\", "
+                        "\"type\": \"text\", \"default\": \"{input}\", \"use\": \"fixed\"}")
 
 
 def check_definition(entry):
@@ -236,22 +281,15 @@ def check_definition(entry):
     if conv.tool not in usable:
         problems.append("tool %r is not available to conversions; use one of: %s"
                         % (conv.tool, ", ".join(sorted(usable)) or "(none)"))
-    if not _EXT.match(conv.output_ext):
-        problems.append("output_ext %r must be a plain extension like 'mp3'" % conv.output_ext)
+    ext = conv.output_spec()["extension"]
+    if not _EXT.match(ext):
+        problems.append("output.extension %r must be a plain extension like 'mp3'" % ext)
     for ext in conv.inputs:
         if ext != "*" and not _EXT.match(ext):
             problems.append("input extension %r must be a plain extension like 'wav'" % ext)
     if len(conv.label) > 80:
         problems.append("label is too long (80 characters at most)")
-    for item in conv.command:
-        if item in TOOL_FLAGS:
-            problems.append("command must not contain %r: PeelConvert adds that itself" % item)
-        elif _PATHY.search(item.replace("{input}", "").replace("{output}", "")):
-            problems.append("command item %r looks like a file path; use only {input} and {output}" % item)
-    if conv.command.count("{output}") != 1 and "{output}" in conv.command:
-        problems.append("{output} must appear exactly once")
-    if conv.tool == "ffmpeg" and "-i" not in conv.command:
-        warnings.append("no '-i' in command: ffmpeg needs '-i', '{input}' to read the file")
+    _check_args(conv, problems, warnings)
     if cid in shipped_ids():
         problems.append("id %r belongs to a built-in conversion and cannot be replaced; pick another id" % cid)
     elif cid in _user_hand_ids():
@@ -375,11 +413,13 @@ def _obj(props, required=()):
     return {"type": "object", "properties": props, "required": list(required), "additionalProperties": False}
 
 
-_DEF = {"type": "object", "description": "A conversion: id, label, group, tool, inputs, output_ext, command "
+_DEF = {"type": "object", "description": "An op, schema 1: schema, id, label, group, tool, inputs, output, args "
         "(see get_authoring_guide).", "properties": {
+            "schema": {"type": "integer", "enum": [SCHEMA]},
             "id": {"type": "string"}, "label": {"type": "string"}, "group": {"type": "string"},
             "tool": {"type": "string"}, "inputs": {"type": "array", "items": {"type": "string"}},
-            "output_ext": {"type": "string"}, "command": {"type": "array", "items": {"type": "string"}}}}
+            "output": {"type": "object", "properties": {"name": {"type": "string"}, "extension": {"type": "string"}}},
+            "args": {"type": "array", "items": {"type": "object"}}}}
 
 TOOLS = [
     {"name": "get_authoring_guide", "fn": get_authoring_guide, "readOnly": True,

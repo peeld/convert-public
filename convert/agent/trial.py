@@ -12,8 +12,9 @@ import subprocess
 import threading
 import time
 
-from ..engine import paths, tools
-from ..engine.op import TOOL_FLAGS, JobSpec, OpError
+from ..engine import tools
+from ..engine.op import TOOL_FLAGS, OpError
+from ..engine.run import job_spec
 
 _NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
@@ -132,13 +133,17 @@ def run_trial(conversion, source, timeout=60.0):
         raise TrialError(reason)
     started = time.monotonic()
     with tempfile.TemporaryDirectory(prefix="peelconvert-trial-") as tmp:
-        output = os.path.join(tmp, conversion.output_name(source))
-        job = JobSpec(input=os.path.abspath(source), output=paths.temp_name(output), tool_path=exe or "")
         result = {"ok": False, "input": os.path.basename(source)}
+        try:
+            output = os.path.join(tmp, conversion.output_name(source))
+            job = job_spec(conversion, os.path.abspath(source), output, exe or "")
+        except Exception as exc:          # a bad arg value or format field: report it
+            result.update(exit_code=None, problem=str(exc))
+            return result
         if conversion.kind == "python":
             result.update(_run_own(conversion, job, timeout))
         else:
-            argv = [exe, *TOOL_FLAGS, *conversion.build_command(job)]
+            argv = [exe, *TOOL_FLAGS, *conversion.build_command(job, **job.args)]
             shown = [a.replace(job.input, "<input>").replace(job.output, "<output>") for a in argv[1:]]
             result["command"] = [os.path.basename(argv[0])] + shown
             result.update(_run_process(argv, timeout))
@@ -179,7 +184,7 @@ def _run_own(conversion, job, timeout):
     def work():
         try:
             os.makedirs(os.path.dirname(job.output), exist_ok=True)
-            conversion.run(job, cancel, procs.append)
+            conversion.run(job, cancel, procs.append, **job.args)
             box["exit_code"] = 0
         except OpError as exc:
             box.update(exit_code=1, messages=[str(exc)])

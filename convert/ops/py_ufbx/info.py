@@ -17,13 +17,12 @@ class FbxMeta(Op):
     kind = "python"
     tool = "py_ufbx"
     inputs = ("fbx",)
-    output_ext = "meta"
-    output = "{name}.meta"       # a.fbx -> a.fbx.meta
+    output = {"name": "{input.basename}", "extension": "meta"}     # a.fbx -> a.fbx.meta
 
     def unavailable(self):
         return fbx.unavailable()
 
-    def run(self, spec, cancel, on_process=None):
+    def run(self, spec, cancel, on_process=None, **args):
         try:
             fbx.extract(spec.input, spec.output)
         except fbx.FbxError as exc:

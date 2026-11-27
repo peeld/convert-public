@@ -1,52 +1,31 @@
 [
   {
+    "schema": 1,
     "id": "image.to-png",
     "label": "Image to PNG",
     "group": "Image",
-    "inputs": [
-      "png",
-      "jpg",
-      "jpeg",
-      "bmp",
-      "tif",
-      "tiff",
-      "webp",
-      "gif"
-    ],
-    "output_ext": "png",
-    "command": [
-      "-i",
-      "{input}",
-      "-frames:v",
-      "1",
-      "{output}"
-    ],
-    "tool": "ffmpeg"
+    "tool": "ffmpeg",
+    "inputs": ["png", "jpg", "jpeg", "bmp", "tif", "tiff", "webp", "gif"],
+    "output": {"extension": "png"},
+    "args": [
+      {"key": "src", "flag": "-i", "type": "text", "default": "{input}", "use": "fixed"},
+      {"key": "frames", "flag": "-frames:v", "type": "int", "default": 1, "use": "fixed"},
+      {"key": "dst", "flag": "", "type": "text", "default": "{output}", "use": "fixed"}
+    ]
   },
   {
+    "schema": 1,
     "id": "image.to-jpg",
     "label": "Image to JPG",
     "group": "Image",
-    "inputs": [
-      "png",
-      "jpg",
-      "jpeg",
-      "bmp",
-      "tif",
-      "tiff",
-      "webp",
-      "gif"
-    ],
-    "output_ext": "jpg",
-    "command": [
-      "-i",
-      "{input}",
-      "-frames:v",
-      "1",
-      "-q:v",
-      "2",
-      "{output}"
-    ],
-    "tool": "ffmpeg"
+    "tool": "ffmpeg",
+    "inputs": ["png", "jpg", "jpeg", "bmp", "tif", "tiff", "webp", "gif"],
+    "output": {"extension": "jpg"},
+    "args": [
+      {"key": "src", "flag": "-i", "type": "text", "default": "{input}", "use": "fixed"},
+      {"key": "frames", "flag": "-frames:v", "type": "int", "default": 1, "use": "fixed"},
+      {"key": "quality", "flag": "-q:v", "type": "int", "default": 2, "min": 2, "max": 31, "use": "always", "label": "Quality (2 best … 31 smallest)"},
+      {"key": "dst", "flag": "", "type": "text", "default": "{output}", "use": "fixed"}
+    ]
   }
 ]

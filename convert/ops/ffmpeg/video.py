@@ -32,12 +32,12 @@ class BurnInTimecode(Op):
     kind = "python"
     tool = "ffmpeg"
     inputs = probe.VIDEO_EXTENSIONS
-    output_ext = "mov"
-    output = "{stem}.tc.mov"
+    output = {"name": "{input.stem}.tc", "extension": "mov"}
     values = ("tc_start", "tc_rate", "video_rate")
-    bitrate = "20M"
+    args = [{"key": "bitrate", "type": "text", "default": "20M", "use": "always",
+             "label": "Video bitrate (ffmpeg -b:v, e.g. 20M)"}]
 
-    def run(self, spec, cancel, on_process=None):
+    def run(self, spec, cancel, on_process=None, bitrate="20M", **args):
         try:
             values = probe.fill_values(spec.values, spec.input, self.values, cancel, on_process)
         except probe.ProbeError as exc:
@@ -59,6 +59,6 @@ class BurnInTimecode(Op):
         ffmpeg.run([spec.tool_path, "-hide_banner", "-nostdin", "-y", "-i", spec.input,
                     "-map", "0:v:0", "-map", "0:a?", "-map_metadata", "0",
                     "-vf", drawtext + ",format=yuv420p",
-                    "-c:v", encoder, "-b:v", self.bitrate, *extra,
+                    "-c:v", encoder, "-b:v", bitrate, *extra,
                     "-c:a", "copy", "-timecode", start, "-f", "mov", spec.output], cancel, on_process)
         spec.details.update({"tc_start": start, "rate": timecode.rate_text(rate), "warnings": warnings})

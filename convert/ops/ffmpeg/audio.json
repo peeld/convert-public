@@ -1,122 +1,64 @@
 [
   {
+    "schema": 1,
     "id": "video.extract-mp3",
     "label": "Extract audio to MP3",
     "group": "Audio",
-    "inputs": [
-      "mov",
-      "mkv",
-      "avi",
-      "webm",
-      "mp4",
-      "m4v",
-      "wmv",
-      "flv",
-      "mpg",
-      "mpeg",
-      "ts",
-      "mts",
-      "m2ts",
-      "3gp",
-      "ogv"
-    ],
-    "output_ext": "mp3",
-    "command": [
-      "-i",
-      "{input}",
-      "-vn",
-      "-c:a",
-      "libmp3lame",
-      "-q:a",
-      "2",
-      "{output}"
-    ],
-    "tool": "ffmpeg"
+    "tool": "ffmpeg",
+    "inputs": ["mov", "mkv", "avi", "webm", "mp4", "m4v", "wmv", "flv", "mpg", "mpeg", "ts", "mts", "m2ts", "3gp", "ogv"],
+    "output": {"extension": "mp3"},
+    "args": [
+      {"key": "src", "flag": "-i", "type": "text", "default": "{input}", "use": "fixed"},
+      {"key": "vn", "type": "arg", "use": "fixed"},
+      {"key": "acodec", "flag": "-c:a", "type": "text", "default": "libmp3lame", "use": "fixed"},
+      {"key": "quality", "flag": "-q:a", "type": "int", "default": 2, "min": 0, "max": 9, "use": "always", "label": "Quality (VBR: 0 best … 9 smallest)"},
+      {"key": "dst", "flag": "", "type": "text", "default": "{output}", "use": "fixed"}
+    ]
   },
   {
+    "schema": 1,
     "id": "audio.to-mp3",
     "label": "Audio to MP3",
     "group": "Audio",
-    "inputs": [
-      "wav",
-      "flac",
-      "mp3",
-      "m4a",
-      "aac",
-      "ogg",
-      "oga",
-      "opus",
-      "wma",
-      "aiff",
-      "aif"
-    ],
-    "output_ext": "mp3",
-    "command": [
-      "-i",
-      "{input}",
-      "-vn",
-      "-c:a",
-      "libmp3lame",
-      "-q:a",
-      "2",
-      "{output}"
-    ],
-    "tool": "ffmpeg"
+    "tool": "ffmpeg",
+    "inputs": ["wav", "flac", "mp3", "m4a", "aac", "ogg", "oga", "opus", "wma", "aiff", "aif"],
+    "output": {"extension": "mp3"},
+    "args": [
+      {"key": "src", "flag": "-i", "type": "text", "default": "{input}", "use": "fixed"},
+      {"key": "vn", "type": "arg", "use": "fixed"},
+      {"key": "acodec", "flag": "-c:a", "type": "text", "default": "libmp3lame", "use": "fixed"},
+      {"key": "quality", "flag": "-q:a", "type": "int", "default": 2, "min": 0, "max": 9, "use": "always", "label": "Quality (VBR: 0 best … 9 smallest)"},
+      {"key": "dst", "flag": "", "type": "text", "default": "{output}", "use": "fixed"}
+    ]
   },
   {
+    "schema": 1,
     "id": "audio.to-flac",
     "label": "Audio to FLAC",
     "group": "Audio",
-    "inputs": [
-      "wav",
-      "flac",
-      "mp3",
-      "m4a",
-      "aac",
-      "ogg",
-      "oga",
-      "opus",
-      "wma",
-      "aiff",
-      "aif"
-    ],
-    "output_ext": "flac",
-    "command": [
-      "-i",
-      "{input}",
-      "-vn",
-      "-c:a",
-      "flac",
-      "{output}"
-    ],
-    "tool": "ffmpeg"
+    "tool": "ffmpeg",
+    "inputs": ["wav", "flac", "mp3", "m4a", "aac", "ogg", "oga", "opus", "wma", "aiff", "aif"],
+    "output": {"extension": "flac"},
+    "args": [
+      {"key": "src", "flag": "-i", "type": "text", "default": "{input}", "use": "fixed"},
+      {"key": "vn", "type": "arg", "use": "fixed"},
+      {"key": "acodec", "flag": "-c:a", "type": "text", "default": "flac", "use": "fixed"},
+      {"key": "dst", "flag": "", "type": "text", "default": "{output}", "use": "fixed"}
+    ]
   },
   {
+    "schema": 1,
     "id": "audio.to-wav",
     "label": "Audio to WAV",
     "group": "Audio",
-    "inputs": [
-      "wav",
-      "flac",
-      "mp3",
-      "m4a",
-      "aac",
-      "ogg",
-      "oga",
-      "opus",
-      "wma",
-      "aiff",
-      "aif"
-    ],
-    "output_ext": "wav",
-    "command": [
-      "-i",
-      "{input}",
-      "-vn",
-      "-c:a",
-      "pcm_s16le",
-      "{output}"
-    ],
-    "tool": "ffmpeg"
+    "tool": "ffmpeg",
+    "inputs": ["wav", "flac", "mp3", "m4a", "aac", "ogg", "oga", "opus", "wma", "aiff", "aif"],
+    "output": {"extension": "wav"},
+    "args": [
+      {"key": "src", "flag": "-i", "type": "text", "default": "{input}", "use": "fixed"},
+      {"key": "vn", "type": "arg", "use": "fixed"},
+      {"key": "acodec", "flag": "-c:a", "type": "choice", "choices": ["pcm_s16le", "pcm_s24le", "pcm_f32le"], "default": "pcm_s16le", "use": "always", "label": "Sample format (16-bit, 24-bit, 32-bit float)"},
+      {"key": "dst", "flag": "", "type": "text", "default": "{output}", "use": "fixed"}
+    ]
   }
 ]

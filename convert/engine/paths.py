@@ -51,10 +51,12 @@ def resolve_dir(out_text, source, pm=os.path, exists=os.path.exists):
     return OutputDir(path, create, ask=create and has_separator(text))
 
 
-def output_path(op, source, out_text, pm=os.path, exists=os.path.exists):
-    """(OutputDir, full output path) for one file."""
+def output_path(op, source, out_text, settings=None, pm=os.path, exists=os.path.exists):
+    """(OutputDir, full output path) for one file, with the job's arg values (`settings`,
+    args.resolve() form; None = the defaults): the name is the op's output.name filled in.
+    Raises args.ArgError when a value makes no valid name."""
     out_dir = resolve_dir(out_text, source, pm, exists)
-    return out_dir, pm.join(out_dir.path, op.output_name(pm.basename(source)))
+    return out_dir, pm.join(out_dir.path, op.output_name(pm.basename(source), settings))
 
 
 def same_path(a, b, pm=os.path):

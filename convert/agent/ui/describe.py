@@ -227,7 +227,7 @@ class DescribeDialog(QDialog):
         d, t = event["definition"], event.get("test") or {}
         self.card_title.setText(d.get("label", d["id"]) + ("   (replaces your earlier version)" if event.get("replaces") else ""))
         types = ", ".join(d.get("inputs") or []) or "any file the tool can read"
-        lines = ["Group: %s" % d.get("group", ""), "Takes: %s" % types, "Makes: .%s" % d.get("output_ext", "?")]
+        lines = ["Group: %s" % d.get("group", ""), "Takes: %s" % types, "Makes: .%s" % (d.get("output") or {}).get("extension", "?")]
         if t.get("output_name"):
             lines.append("Tried on a sample: made %s (%s bytes) in %s s" % (
                 t["output_name"], t.get("output_bytes", "?"), t.get("seconds", "?")))

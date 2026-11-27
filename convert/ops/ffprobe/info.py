@@ -16,10 +16,9 @@ class MediaMeta(Op):
     kind = "python"
     tool = "ffprobe"
     inputs = ()                  # any file: ffprobe decides whether it is media
-    output_ext = "meta"
-    output = "{name}.meta"       # a.mov -> a.mov.meta
+    output = {"name": "{input.basename}", "extension": "meta"}     # a.mov -> a.mov.meta
 
-    def run(self, spec, cancel, on_process=None):
+    def run(self, spec, cancel, on_process=None, **args):
         try:
             probe.extract(spec.tool_path, spec.input, spec.output, cancel, on_process)
         except probe.ProbeError as exc:

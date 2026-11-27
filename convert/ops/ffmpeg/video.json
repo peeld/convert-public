@@ -1,112 +1,53 @@
 [
   {
+    "schema": 1,
     "id": "video.to-mp4",
     "label": "Video to MP4 (H.264 + AAC)",
     "group": "Video",
-    "inputs": [
-      "mov",
-      "mkv",
-      "avi",
-      "webm",
-      "mp4",
-      "m4v",
-      "wmv",
-      "flv",
-      "mpg",
-      "mpeg",
-      "ts",
-      "mts",
-      "m2ts",
-      "3gp",
-      "ogv"
-    ],
-    "output_ext": "mp4",
-    "command": [
-      "-i",
-      "{input}",
-      "-c:v",
-      "libx264",
-      "-preset",
-      "medium",
-      "-crf",
-      "23",
-      "-c:a",
-      "aac",
-      "-b:a",
-      "160k",
-      "-movflags",
-      "+faststart",
-      "{output}"
-    ],
-    "tool": "ffmpeg"
+    "tool": "ffmpeg",
+    "inputs": ["mov", "mkv", "avi", "webm", "mp4", "m4v", "wmv", "flv", "mpg", "mpeg", "ts", "mts", "m2ts", "3gp", "ogv"],
+    "output": {"extension": "mp4"},
+    "args": [
+      {"key": "src", "flag": "-i", "type": "text", "default": "{input}", "use": "fixed"},
+      {"key": "vcodec", "flag": "-c:v", "type": "text", "default": "libx264", "use": "fixed"},
+      {"key": "preset", "type": "choice", "choices": ["ultrafast", "superfast", "veryfast", "faster", "fast", "medium", "slow", "slower", "veryslow"], "default": "medium", "use": "always", "label": "Preset (slower = smaller file)"},
+      {"key": "crf", "type": "int", "default": 23, "min": 0, "max": 51, "use": "always", "label": "Quality (CRF: 0 lossless … 51 smallest)"},
+      {"key": "acodec", "flag": "-c:a", "type": "text", "default": "aac", "use": "fixed"},
+      {"key": "abitrate", "flag": "-b:a", "type": "text", "default": "160k", "label": "Audio bitrate"},
+      {"key": "faststart", "flag": "-movflags", "type": "text", "default": "+faststart", "label": "MP4 flags (+faststart: plays while downloading)"},
+      {"key": "dst", "flag": "", "type": "text", "default": "{output}", "use": "fixed"}
+    ]
   },
   {
+    "schema": 1,
     "id": "video.to-webm",
     "label": "Video to WebM (VP9 + Opus)",
     "group": "Video",
-    "inputs": [
-      "mov",
-      "mkv",
-      "avi",
-      "webm",
-      "mp4",
-      "m4v",
-      "wmv",
-      "flv",
-      "mpg",
-      "mpeg",
-      "ts",
-      "mts",
-      "m2ts",
-      "3gp",
-      "ogv"
-    ],
-    "output_ext": "webm",
-    "command": [
-      "-i",
-      "{input}",
-      "-c:v",
-      "libvpx-vp9",
-      "-crf",
-      "32",
-      "-b:v",
-      "0",
-      "-c:a",
-      "libopus",
-      "{output}"
-    ],
-    "tool": "ffmpeg"
+    "tool": "ffmpeg",
+    "inputs": ["mov", "mkv", "avi", "webm", "mp4", "m4v", "wmv", "flv", "mpg", "mpeg", "ts", "mts", "m2ts", "3gp", "ogv"],
+    "output": {"extension": "webm"},
+    "args": [
+      {"key": "src", "flag": "-i", "type": "text", "default": "{input}", "use": "fixed"},
+      {"key": "vcodec", "flag": "-c:v", "type": "text", "default": "libvpx-vp9", "use": "fixed"},
+      {"key": "crf", "type": "int", "default": 32, "min": 0, "max": 63, "use": "always", "label": "Quality (CRF: 0 best … 63 smallest)"},
+      {"key": "vbitrate", "flag": "-b:v", "type": "text", "default": "0", "use": "fixed"},
+      {"key": "acodec", "flag": "-c:a", "type": "text", "default": "libopus", "use": "fixed"},
+      {"key": "dst", "flag": "", "type": "text", "default": "{output}", "use": "fixed"}
+    ]
   },
   {
+    "schema": 1,
     "id": "video.to-gif",
     "label": "Video to GIF (15 fps, 480 wide)",
     "group": "Video",
-    "inputs": [
-      "mov",
-      "mkv",
-      "avi",
-      "webm",
-      "mp4",
-      "m4v",
-      "wmv",
-      "flv",
-      "mpg",
-      "mpeg",
-      "ts",
-      "mts",
-      "m2ts",
-      "3gp",
-      "ogv"
-    ],
-    "output_ext": "gif",
-    "command": [
-      "-i",
-      "{input}",
-      "-vf",
-      "fps=15,scale=480:-1:flags=lanczos",
-      "-an",
-      "{output}"
-    ],
-    "tool": "ffmpeg"
+    "tool": "ffmpeg",
+    "inputs": ["mov", "mkv", "avi", "webm", "mp4", "m4v", "wmv", "flv", "mpg", "mpeg", "ts", "mts", "m2ts", "3gp", "ogv"],
+    "output": {"extension": "gif"},
+    "args": [
+      {"key": "src", "flag": "-i", "type": "text", "default": "{input}", "use": "fixed"},
+      {"key": "vf", "flag": "-vf", "type": "text", "default": "fps=15,scale=480:-1:flags=lanczos", "use": "fixed"},
+      {"key": "an", "type": "arg", "use": "fixed"},
+      {"key": "dst", "flag": "", "type": "text", "default": "{output}", "use": "fixed"}
+    ]
   }
 ]
