@@ -16,7 +16,7 @@ jobs:
         with: { python-version: "3.12" }
       - name: Tests
         run: python -m unittest discover -s tests -t .
-      - name: Validate manifest, conversions, tools.json
+      - name: Validate manifest, ops, tools.json
         run: python tools/validate.py
         env: { PYTHONPATH: tests/fakecore }
 

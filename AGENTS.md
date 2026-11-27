@@ -4,15 +4,6 @@ This file is for coding agents changing the operations Peel apps offer: adding a
 one, adding a tool other than ffmpeg, or adding a new kind of job. Read it before you touch
 `convert/`.
 
-> **Status (2026-11-27).** This page describes the layout and words of the ops restructure
-> (`Ops Restructure Plan.md` in the PeelConvert repo). The package layout, the class names and
-> host API 4, the job type names `job.op` / `job.install`, the panel's `setOps` /
-> `filesAdded(paths, opId)`, schema 1 with args (§2.1–2.2, `engine/args.py`), the arg editor
-> and its panel API (§2.2, §3) and the agent (§9: action names, guide, `ops/ai/`, trial on
-> `run_job`, no app names) are in place. Still to come: §9 moving to `convert/agent/README.md`
-> and the other docs (step 8), and PeelPost following (step 9). Where the code and this page disagree, this page is the
-> target.
-
 This repository (`convert-public`) holds the operations that every Peel app offering them loads.
 PeelConvert is a thin window over it. Other apps (PeelPost) add its ops to their own menus. It
 never knows which app runs it: it asks `convert/host.py`, which asks the app (§1.3). In
@@ -23,7 +14,7 @@ PeelConvert's repo (`app_python/`), not here.
 Paths below are relative to this repository's root. Build, packaging and release of the app are
 covered in the app repo's `README.md`. The work framework (Job, Pipeline, executor) is described
 in its `Work Framework.md` and `core/cpp/work/README.md`. This file covers only the ops that sit
-on top of them. Everything about AI agents is in `convert/agent/README.md` (§9 until it moves).
+on top of them. Everything about AI agents is in `convert/agent/README.md`.
 
 ## Words
 
@@ -179,7 +170,7 @@ convert/
     registry.py      OpRegistry: JSON and .py loading (recursive), register()
     folders.py       shipped_dir, user_ops_dir, user_python_dir
     paths.py         output-path rules (pure)
-    run.py           run_job(): one JobSpec, callbacks, cancel, optional timeout
+    run.py           job_spec() and run_job(): one JobSpec, callbacks, cancel, optional timeout
     tools.py         find, download, verify tools
     tools.json
     jobs.py          OpJob, InstallJob, apply_limits, job type names. The only PeelCore import
@@ -204,7 +195,7 @@ convert/
   ui/                PySide6 only, shared by every app
     args_dialog.py   the arg editor (§2.2)
 
-  agent/             everything AI. May use engine/, never the reverse (§9)
+  agent/             everything AI. May use engine/, never the reverse (agent/README.md)
   update/            self-update from signed releases
     release.py       pure logic: manifests, signatures, versions
     service.py       checking and downloading, no Qt
@@ -991,90 +982,10 @@ python build.py stage && python build.py run --staged -- --python-check   # what
 
 ---
 
-## 9. AI agents (moves to `convert/agent/README.md`)
+## 9. AI agents
 
-Everything AI lives in `convert/agent/`. It may use `engine/`; `engine/`, `ops/` and `media/`
-never import it.
-
-```
-agent/
-  README.md          this section, expanded
-  guide.py           the text an agent reads: instructions(), guide(), describe_rules(); the app's name from convert.host
-  actions.py         the calls an AI can make, and the limits on them
-  trial.py           sample file + trial run, built on engine.run.run_job with a timeout
-  keystore.py        DPAPI / 0600 secret storage, shared by describe and cloud
-  mcp/server.py      MCP protocol (JSON-RPC), HTTP on 127.0.0.1 and stdio. Standard library only
-  mcp/service.py     on/off, port, secret, the per-app connect snippets
-  describe/loop.py   the "Describe an operation" agent loop (no Qt)
-  describe/model.py  Anthropic Messages API client
-  describe/settings.py  the person's API key and model name
-  cloud/auth.py      reads the license file and signs requests with the machine secret
-  cloud/client.py    cloud API client
-  ui/connect.py      the "Connect an AI agent" window, the AI menu, the folder watcher
-  ui/describe.py     the describe window
-```
-
-### 9.1 MCP: a person's own AI app writing their ops
-
-The app can run a small MCP server so a person's own AI app (Claude Code, Cursor, ...) can write
-ops for them. It is off until the person turns it on in **AI > Connect an AI agent...** (or the
-**Connect AI...** button next to Reload), which also shows the text to paste into each AI app.
-
-- **Transport:** Streamable HTTP on `127.0.0.1` only, URL `http://127.0.0.1:<port>/mcp/<secret>`.
-  The secret and port are in `<user data>/agent.json`. Host and Origin are checked, so a web page
-  in the person's browser cannot talk to it. Without the app, `python -m convert.agent.mcp.server`
-  speaks stdio (same actions).
-- **Actions** (`actions.ACTIONS`; the in-app agent gets `actions.AGENT_ACTIONS`): `get_authoring_guide`, `list_ops`, `get_op`, `list_tools`, `tool_capabilities`,
-  `validate_op`, `test_op`, `save_op`, `delete_op`. (MCP calls these "tools"; in this code base
-  they are actions, and "tool" means a program.)
-- **What an agent may do** is enforced in `agent/actions.py`, not in the prompt: JSON definitions
-  only (no `class`, no `.py`), schema 1 with the same checks as `engine/check.py`, only tools in
-  `tools.json` that are not `bundled_with` another, no `-y` / `-progress` style flags, no absolute
-  or `..` paths in args, never replace a shipped id or one the person wrote by hand. AI-written ops
-  may declare args. `test_op` runs on a generated sample (or a given file, read only) in a temp
-  folder.
-- **Where files go:** `<user data>/userPython/ops/ai/<id>.json`, one file per op, on that person's
-  computer only. They are personal: nothing here assumes they are committed, pushed or
-  contributed. The app polls the folder every 2 seconds and reloads when it changes, so a saved op
-  shows up without pressing Reload. `actions.ai_dir()` is that folder; anything else under
-  `userPython/ops/` counts as the person's own.
-- **Changing the actions or the guide:** edit `agent/actions.py` / `agent/guide.py`. If an op rule
-  changes (a new forbidden flag, a new field), change it in the checks and in the guide together,
-  and add a case to `tests/agent/test_actions.py`.
-- **Tests:** `tests/agent/` uses a fake ffmpeg and needs no app. The Qt windows are not unit
-  tested; check them by hand (AI menu, turn on, copy a snippet, save an op from an agent).
-
-### 9.2 Describe an operation (in-app agent, the person's own API key)
-
-The person types what they want. `agent.describe.loop.Session` runs a model
-(`agent.describe.model.AnthropicModel`) with `actions.AGENT_ACTIONS`: the read and test actions
-plus `propose_op`. It has no save or delete, so only the Add button in `agent/ui/describe.py`
-writes a file (through `save_op`, which re-checks everything). `propose_op` refuses a definition
-that has not passed `test_op` in this session. `input_path` is removed from action arguments so
-the model cannot read the person's files. The system prompt is `guide.describe_rules()`.
-
-- Events from the loop: status, message, question, proposal, error, done. The UI receives them on a
-  Qt Signal from the worker thread. Never touch widgets from the thread.
-- The key is stored through `agent/keystore.py` in `describe.key`. The model name is editable
-  because model names change (`describe.settings.DEFAULT_MODEL`).
-- `describe-usage.jsonl` records token counts per request, never the text.
-- Tests: `tests/agent/test_describe.py` (scripted fake model, local fake HTTP server). Real-model
-  quality is measured with `tools/measure_describe.py` and `tools/describe_prompts.txt` (needs a
-  key).
-- To add another provider, write a class with `complete(system, messages, tools, cancel)` returning
-  `model.Reply`. The loop does not change.
-
-### 9.3 Cloud sign-in
-
-`agent.cloud.auth.load_credentials()` decrypts the C++ license store (`license.dat` in the local
-app data folder: JSON `product_slug`, `machine_secret`, `offline_jwt`) through `agent/keystore.py`.
-The machine id hash comes from the offline JWT's `machine` claim, so nothing is measured again.
-`agent.cloud.client.CloudClient.sign_in()` POSTs to `/api/licensing/cloud-token/` with HMAC
-headers (the same message as machine-checkin, without the NIC list) and gets a 15 minute token.
-`token()` renews it a minute before it expires. Tokens stay in memory. The Connect window has a
-"Cloud account" row that runs a sign-in check on a worker thread.
-
-The server side is in the `web` project: `licensing/cloud_token.py` (token and JWKS endpoints,
-`ProductEntitlement` model) and the `cloud` module (`/api/cloud/v1/status`, `/me`). Set
-`PEEL_CLOUD_URL` to point the app at a dev server. Tests: `tests/agent/test_cloud.py` (fake
-server).
+Everything AI is in `convert/agent/` and described in `convert/agent/README.md`: the MCP
+actions an AI app can call (`list_ops`, `test_op`, `save_op`, ...), where AI-written ops are saved
+(`<user data>/userPython/ops/ai/`), the in-app "Describe an operation" agent and cloud sign-in.
+AI-written ops are ordinary schema-1 ops with extra checks (`agent/actions.py`); if you change an
+op rule here, change it there and in `agent/guide.py` too.

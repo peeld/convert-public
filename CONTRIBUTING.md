@@ -1,19 +1,20 @@
 # Contributing to the Peel apps' file operations
 
-This repository holds the file operations PeelConvert (and other Peel apps) run. You can add or improve conversions and
-send them back as a pull request. Nothing reaches other users until the maintainer has
+This repository holds the file operations PeelConvert (and other Peel apps) run. You can add or improve operations
+("ops") and send them back as a pull request. Nothing reaches other users until the maintainer has
 reviewed it, merged it, and signed and published a release.
 
 **Just want an operation for yourself?** You do not need any of this. Put it in your
-`userPython` folder (e.g. `%APPDATA%\PeelConvert\userPython\conversions\`) and press Reload;
-updates never touch it. `AGENTS.md` explains how conversions work, and it is written for
+`userPython` folder (e.g. `%APPDATA%\PeelConvert\userPython\ops\`) and press Reload;
+updates never touch it. `AGENTS.md` explains how ops work, and it is written for
 coding agents as much as for people.
 
 ## How to contribute
 
 1. Fork this repository and clone your fork. In PeelConvert, use **Help > Developer folder...**
    to point the app at the clone (or let it clone for you). Restart the app.
-2. Add your conversion (a JSON file, or a `.py` file when JSON cannot say it) and tests.
+2. Add your op (a JSON file under `convert/ops/<tool>/`, or a `.py` file when JSON cannot
+   say it) and tests.
    `AGENTS.md` has the recipes. Tests run with plain Python, no app build needed:
 
        python -m unittest discover -s tests -t .
@@ -31,8 +32,8 @@ flag what needs a close look.
 
 | Kind of contribution | Risk | What the reviewer does |
 |---|---|---|
-| JSON conversion using an existing tool | Low: arguments for a tool, nothing run by Python | Reads it |
-| Python conversion or new Op | High: code that runs on every user's machine | Reads every line |
+| JSON op using an existing tool | Low: args for a tool, nothing run by Python | Reads it |
+| Python op or a new kind of job | High: code that runs on every user's machine | Reads every line |
 | New tool download in `tools.json` | High: fetches and runs a binary | Needs a pinned SHA-256 and a host the maintainer recognises |
 
 Expect questions on anything that makes network calls, starts processes, or runs code it
@@ -59,8 +60,8 @@ If you cannot agree to them, keep your operation in your own `userPython` folder
 
 ## Rules the checks enforce
 
-- Tests pass, and every shipped conversion loads (`tools/validate.py`).
-- Each tool download in `tools.json` is `https` with a `sha256` or a `sha256_url`.
+- Tests pass, and every shipped op loads (`tools/validate.py`).
+- Each tool download in `convert/engine/tools.json` is `https` with a `sha256` or a `sha256_url`.
 - No secrets, keys or license values in this repository, ever.
 - Only operations that fit the existing host: a change that needs C++ or a new binding goes
   in the app repository and ships as a new installer.

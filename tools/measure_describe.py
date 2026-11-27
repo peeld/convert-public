@@ -1,7 +1,7 @@
-"""Measure "Describe a conversion" against the real AI service.
+"""Measure "Describe an operation" against the real AI service.
 
-Needs ANTHROPIC_API_KEY (or a key saved in the app) and a working ffmpeg set in PeelConvert's
-settings.  For each line of describe_prompts.txt it runs the agent and prints one row:
+Needs ANTHROPIC_API_KEY (or a key saved in the app) and a working ffmpeg set in the app's
+settings (give the app's name with PEEL_APP_NAME).  For each line of describe_prompts.txt it runs the agent and prints one row:
 outcome, rounds, tokens, seconds.  Nothing is saved.   Run from the python folder:
 
     python tools/measure_describe.py [--model NAME] [--limit N]
@@ -15,8 +15,9 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
 
-from convert import agent_loop, describe_settings   # noqa: E402
-from convert.agent_model import AnthropicModel       # noqa: E402
+from convert.agent.describe import loop as agent_loop          # noqa: E402
+from convert.agent.describe import settings as describe_settings  # noqa: E402
+from convert.agent.describe.model import AnthropicModel          # noqa: E402
 
 
 def main():

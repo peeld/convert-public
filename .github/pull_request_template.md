@@ -2,6 +2,8 @@
 
 ## Which tool does it use?
 
+## Which args can people change (and why those)?
+
 ## Sample input and the output it should give
 
 ## Third-party code or tools
