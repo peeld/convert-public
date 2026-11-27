@@ -1,6 +1,6 @@
 """Settings for "Describe an operation": which AI service, which model, and the person's API key.
 
-Pure Python (no Qt).  Files in %APPDATA%\\PeelConvert\\ (next to settings.json):
+Pure Python (no Qt).  Files in the app's user data folder (next to settings.json):
 
     describe.json   {"provider": "anthropic", "model": "..."}     plain, nothing secret
     describe.key    the API key, encrypted for this Windows user with DPAPI (the same
@@ -17,7 +17,7 @@ from .. import keystore
 
 DEFAULT_PROVIDER = "anthropic"
 DEFAULT_MODEL = "claude-sonnet-5-5"
-_ENTROPY = b"PeelConvert describe key v1"      # kept: changing it makes saved keys unreadable
+_ENTROPY = b"PeelConvert describe key v1"      # names the app on purpose: changing it makes saved keys unreadable
 
 
 def protect(data):

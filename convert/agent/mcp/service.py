@@ -1,7 +1,7 @@
 """Whether the app accepts AI agents, and the settings that go with it.
 
 Pure Python (no Qt).  The choice and the secret link live in
-agent.json in the user folder (%APPDATA%\\PeelConvert, ~/.config/PeelConvert) so they survive restarts and updates:
+agent.json in the app's user data folder so they survive restarts and updates:
 
     {"enabled": true, "port": 47615, "token": "<random>"}
 
@@ -15,10 +15,10 @@ import sys
 import threading
 
 from ...engine.folders import user_data_dir
+from .. import guide
 from .server import McpHttpServer
 
 DEFAULT_PORT = 47615
-SERVER_NAME = "peelconvert"
 
 
 def config_path():
@@ -124,20 +124,20 @@ def _claude_desktop_config():
 
 def client_setups(url):
     """[(name, where_to_put_it, text_to_copy)] for the apps people use."""
-    server_json = json.dumps({"mcpServers": {SERVER_NAME: {"url": url}}}, indent=2)
+    server_json = json.dumps({"mcpServers": {guide.app_slug(): {"url": url}}}, indent=2)
     return [
         ("Claude Code", "Open a terminal and paste this once:",
-         "claude mcp add --transport http %s %s" % (SERVER_NAME, url)),
+         "claude mcp add --transport http %s %s" % (guide.app_slug(), url)),
         ("Cursor", "Add this to  %s  (create the file if it is missing), "
                    "then restart Cursor:" % _cursor_config(), server_json),
         ("VS Code (Copilot)", "Run the command \"MCP: Open User Configuration\" and add this, then start "
                               "the server from the editor:",
-         json.dumps({"servers": {SERVER_NAME: {"type": "http", "url": url}}}, indent=2)),
+         json.dumps({"servers": {guide.app_slug(): {"type": "http", "url": url}}}, indent=2)),
         ("Claude Desktop", "Needs Node.js installed. Add this to  %s  "
                            "(Settings > Developer > Edit Config), then restart Claude:" % _claude_desktop_config(),
-         json.dumps({"mcpServers": {SERVER_NAME: {"command": "npx",
+         json.dumps({"mcpServers": {guide.app_slug(): {"command": "npx",
                                                     "args": ["-y", "mcp-remote", url, "--allow-http"]}}}, indent=2)),
         ("Codex CLI", "Add this to  ~/.codex/config.toml , then restart Codex:",
-         "[mcp_servers.%s]\nurl = \"%s\"" % (SERVER_NAME, url)),
+         "[mcp_servers.%s]\nurl = \"%s\"" % (guide.app_slug(), url)),
         ("Another app", "Add a new MCP server of type \"HTTP\" / \"Streamable HTTP\" with this address:", url),
     ]

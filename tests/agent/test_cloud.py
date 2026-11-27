@@ -52,7 +52,8 @@ class AuthTests(unittest.TestCase):
         self.path.write_bytes(license_bytes())
         creds = cloud_auth.load_credentials(self.path)
         self.assertEqual((creds.product_slug, creds.machine_id), ("peelconvert", MACHINE))
-        self.assertEqual(cloud_auth.license_path(), Path.home() / ".config" / "PeelConvert" / "license.json")
+        from convert import host
+        self.assertEqual(cloud_auth.license_path(), Path.home() / ".config" / host.app_name() / "license.json")
 
     def test_missing_file_is_not_licensed(self):
         with self.assertRaises(cloud_auth.CloudAuthError) as cm:

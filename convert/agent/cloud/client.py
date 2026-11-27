@@ -1,4 +1,4 @@
-"""Talk to PeelConvert's cloud API.  Standard library only, no Qt.
+"""Talk to the Peel cloud API.  Standard library only, no Qt.
 
     client = CloudClient()
     info = client.sign_in()       # {"token", "expires_at", "plan": {...}}  or raises CloudError
@@ -98,7 +98,7 @@ class CloudClient:
         except urllib.error.HTTPError as exc:
             raise self._error(exc)
         except (urllib.error.URLError, TimeoutError, ConnectionError, OSError):
-            raise CloudError("network", "Could not reach PeelConvert's cloud service. Check your internet connection.")
+            raise CloudError("network", "Could not reach the cloud service. Check your internet connection.")
         except ValueError:
             raise CloudError("bad_reply", "The cloud service sent a reply that could not be read.")
 
@@ -113,8 +113,8 @@ class CloudClient:
             message = ""
         if not code and exc.code == 404 and message in ("", "Not found."):
             # Django's own 404 (no such route), not licensing's "Machine not registered." etc.:
-            # the cloud API isn't on this server (not deployed yet, or PEELCONVERT_CLOUD_URL is wrong).
-            return CloudError("service_unavailable", "PeelConvert's cloud service is not available at %s."
+            # the cloud API isn't on this server (not deployed yet, or PEEL_CLOUD_URL is wrong).
+            return CloudError("service_unavailable", "The cloud service is not available at %s."
                               % urllib.parse.urlsplit(exc.url or "").netloc, exc.code)
         if not code:
             code = {429: "rate_limited", 404: "license_invalid", 503: "service_unavailable"}.get(exc.code, "server")

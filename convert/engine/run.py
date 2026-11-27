@@ -46,6 +46,16 @@ class Cancelled(Exception):
     """The run was cancelled; nothing was written."""
 
 
+class ToolFailed(OpError):
+    """The tool exited with a non-zero code.  `exit_code` and `tail` (its last stderr lines)
+    are there for a caller that reports them, such as the agent's trial run."""
+
+    def __init__(self, message, exit_code, tail):
+        super().__init__(message)
+        self.exit_code = exit_code
+        self.tail = list(tail)
+
+
 def _none(*_):
     pass
 
@@ -103,7 +113,7 @@ def run_job(op, spec, log=None, progress=None, status=None, cancel=None, on_proc
         if cancel.is_set():
             raise Cancelled()
         if code != 0:
-            raise OpError("%s exited with code %d: %s" % (op.tool, code, " | ".join(tail[-3:])))
+            raise ToolFailed("%s exited with code %d: %s" % (op.tool, code, " | ".join(tail[-3:])), code, tail)
         if not os.path.exists(spec.output):
             raise OpError("%s finished without writing the output" % op.tool)
         if os.path.exists(output):

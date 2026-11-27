@@ -1,6 +1,6 @@
 """A small MCP (Model Context Protocol) server, standard library only.
 
-It lets an AI agent (Claude Code, Cursor, ...) write new conversions for PeelConvert.  The tools
+It lets an AI agent (Claude Code, Cursor, ...) write new ops for the app it runs in.  The tools
 are in actions.py; this file is only the protocol and two ways to talk it:
 
     McpHttpServer   Streamable HTTP on 127.0.0.1, run inside the app (mcp/service.py starts it).
@@ -22,7 +22,7 @@ from urllib.parse import urlsplit
 from .. import actions, guide
 
 SUPPORTED_VERSIONS = ("2025-06-18", "2025-03-26", "2024-11-05")
-GUIDE_URI = "peelconvert://guide"
+GUIDE_URI = "convert://guide"
 MAX_BODY = 1_000_000
 _LOCAL_HOSTS = {"127.0.0.1", "localhost", "::1"}
 
@@ -49,7 +49,7 @@ def _text(value):
     return value if isinstance(value, str) else json.dumps(value, indent=2, ensure_ascii=False)
 
 
-PROMPT = ("Use the PeelConvert tools to make a new conversion for me: {what}\n\n"
+PROMPT = ("Use the {app} tools to make a new operation for me: {what}\n\n"
           "First call get_authoring_guide. Check what ffmpeg supports, test your draft until it works, "
           "then save it. When you are done, tell me in plain words what it is called and where to find "
           "it in the app.")
@@ -87,8 +87,8 @@ class Handler:
         wanted = params.get("protocolVersion")
         return {"protocolVersion": wanted if wanted in SUPPORTED_VERSIONS else SUPPORTED_VERSIONS[0],
                 "capabilities": {"tools": {"listChanged": False}, "resources": {}, "prompts": {}},
-                "serverInfo": {"name": "peelconvert", "title": "PeelConvert", "version": _version()},
-                "instructions": guide.INSTRUCTIONS}
+                "serverInfo": {"name": guide.app_slug(), "title": guide.app_name(), "version": _version()},
+                "instructions": guide.instructions()}
 
     def m_ping(self, params):
         return {}
@@ -100,9 +100,9 @@ class Handler:
     def m_tools_list(self, params):
         return {"tools": [{"name": t["name"], "description": t["description"], "inputSchema": t["schema"],
                           "annotations": {"readOnlyHint": t["readOnly"],
-                                          "destructiveHint": t["name"] == "delete_conversion",
+                                          "destructiveHint": t["name"] == "delete_op",
                                           "openWorldHint": False}}
-                         for t in actions.TOOLS]}
+                         for t in actions.ACTIONS]}
 
     def m_tools_call(self, params):
         tool = actions.BY_NAME.get(params.get("name"))
@@ -122,25 +122,25 @@ class Handler:
 
     # ---- resources and prompts (a convenience: the tools alone are enough) ----
     def m_resources_list(self, params):
-        return {"resources": [{"uri": GUIDE_URI, "name": "How to write a conversion",
+        return {"resources": [{"uri": GUIDE_URI, "name": "How to write an op",
                                "mimeType": "text/markdown"}]}
 
     def m_resources_read(self, params):
         if params.get("uri") != GUIDE_URI:
             raise _Invalid("unknown resource")
-        return {"contents": [{"uri": GUIDE_URI, "mimeType": "text/markdown", "text": guide.GUIDE}]}
+        return {"contents": [{"uri": GUIDE_URI, "mimeType": "text/markdown", "text": guide.guide()}]}
 
     def m_prompts_list(self, params):
-        return {"prompts": [{"name": "new_conversion", "title": "Make a new conversion",
-                             "description": "Ask for a conversion in plain words.",
+        return {"prompts": [{"name": "new_op", "title": "Make a new op",
+                             "description": "Ask for an op in plain words.",
                              "arguments": [{"name": "what", "description": "What should it convert, and how?",
                                             "required": True}]}]}
 
     def m_prompts_get(self, params):
-        if params.get("name") != "new_conversion":
+        if params.get("name") != "new_op":
             raise _Invalid("unknown prompt")
         what = str((params.get("arguments") or {}).get("what") or "(describe it)")
-        return {"messages": [{"role": "user", "content": {"type": "text", "text": PROMPT.format(what=what)}}]}
+        return {"messages": [{"role": "user", "content": {"type": "text", "text": PROMPT.format(app=guide.app_name(), what=what)}}]}
 
 
 class _Invalid(Exception):
@@ -148,8 +148,8 @@ class _Invalid(Exception):
 
 
 def starter_prompt(what):
-    """The same words as the new_conversion prompt, for the app's 'copy a starter prompt' button."""
-    return PROMPT.format(what=what.strip() or "(describe what you want)")
+    """The same words as the new_op prompt, for the app's 'copy a starter prompt' button."""
+    return PROMPT.format(app=guide.app_name(), what=what.strip() or "(describe what you want)")
 
 
 class _QuietServer(ThreadingHTTPServer):
@@ -171,7 +171,7 @@ class McpHttpServer:
 
         class Request(BaseHTTPRequestHandler):
             protocol_version = "HTTP/1.1"
-            server_version = "PeelConvertMCP"
+            server_version = "PeelMCP"
 
             def log_message(self, *args):
                 pass
@@ -240,7 +240,7 @@ class McpHttpServer:
 
     def start(self):
         self._thread = threading.Thread(target=self._server.serve_forever, daemon=True,
-                                        name="PeelConvert-mcp")
+                                        name="mcp-server")
         self._thread.start()
 
     def stop(self):

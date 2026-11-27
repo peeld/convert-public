@@ -1,4 +1,4 @@
-"""Describe-a-conversion: the agent loop (scripted fake model), the model client (local fake
+"""Describe an operation: the agent loop (scripted fake model), the model client (local fake
 HTTP server) and the key settings.  Run from the python folder:  python -m unittest discover -s tests
 """
 import json
@@ -51,8 +51,8 @@ class LoopTests(Base):
     def test_clean_success_ends_in_a_proposal_and_saves_nothing(self):
         model = FakeModel([
             reply("", ("get_authoring_guide", {})),
-            reply("", ("test_conversion", {"definition": GOOD})),
-            reply("Here it is.", ("propose_conversion", {"definition": GOOD})),
+            reply("", ("test_op", {"definition": GOOD})),
+            reply("Here it is.", ("propose_op", {"definition": GOOD})),
         ])
         s, ev = run(model)
         self.assertEqual(kinds(ev)[-2:], ["proposal", "done"])
@@ -65,9 +65,9 @@ class LoopTests(Base):
     def test_failed_test_then_fix(self):
         bad = X264
         model = FakeModel([
-            reply("", ("test_conversion", {"definition": bad})),
-            reply("", ("test_conversion", {"definition": GOOD})),
-            reply("", ("propose_conversion", {"definition": GOOD})),
+            reply("", ("test_op", {"definition": bad})),
+            reply("", ("test_op", {"definition": GOOD})),
+            reply("", ("propose_op", {"definition": GOOD})),
         ])
         s, ev = run(model)
         self.assertIn("proposal", kinds(ev))
@@ -75,7 +75,7 @@ class LoopTests(Base):
         self.assertIn('"ok": false', second["content"])
 
     def test_propose_refused_when_untested(self):
-        model = FakeModel([reply("", ("propose_conversion", {"definition": GOOD})),
+        model = FakeModel([reply("", ("propose_op", {"definition": GOOD})),
                            reply("Sorry, testing first.")])
         s, ev = run(model)
         self.assertNotIn("proposal", kinds(ev))
@@ -90,30 +90,30 @@ class LoopTests(Base):
         self.assertEqual(kinds(ev)[-1], "done")
 
     def test_forbidden_tool_is_refused(self):
-        model = FakeModel([reply("", ("save_conversion", {"definition": GOOD})), reply("ok")])
+        model = FakeModel([reply("", ("save_op", {"definition": GOOD})), reply("ok")])
         s, ev = run(model)
         self.assertTrue(model.seen[1][-1]["content"][0].get("is_error"))
         self.assertFalse(actions.ai_path("audio.to-ogg").exists())
 
     def test_input_path_is_stripped(self):
         seen = {}
-        original = actions.AGENT_BY_NAME["test_conversion"]["fn"]
+        original = actions.AGENT_BY_NAME["test_op"]["fn"]
 
         def spy(args):
             seen.update(args)
             return original(args)
-        actions.AGENT_BY_NAME["test_conversion"]["fn"] = spy
+        actions.AGENT_BY_NAME["test_op"]["fn"] = spy
         try:
-            run(FakeModel([reply("", ("test_conversion", {"definition": GOOD, "input_path": "C:/secret.wav"})),
+            run(FakeModel([reply("", ("test_op", {"definition": GOOD, "input_path": "C:/secret.wav"})),
                            reply("done")]))
         finally:
-            actions.AGENT_BY_NAME["test_conversion"]["fn"] = original
+            actions.AGENT_BY_NAME["test_op"]["fn"] = original
         self.assertNotIn("input_path", seen)
 
     def test_follow_up_after_proposal_sends_pending_results_first(self):
         model = FakeModel([
-            reply("", ("test_conversion", {"definition": GOOD})),
-            reply("", ("propose_conversion", {"definition": GOOD})),
+            reply("", ("test_op", {"definition": GOOD})),
+            reply("", ("propose_op", {"definition": GOOD})),
             reply("Changed."),
         ])
         s, ev = run(model)

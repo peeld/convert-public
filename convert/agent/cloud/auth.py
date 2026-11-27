@@ -2,8 +2,8 @@
 
 The C++ license code (web-license LocalCredentialStore) keeps a JSON object
 {product_slug, machine_secret, offline_jwt}: on Windows encrypted for the user with DPAPI in
-%LOCALAPPDATA%\\PeelConvert\\license.dat; elsewhere as plain JSON, readable by the user only, in
-~/.config/PeelConvert/license.json.  The offline_jwt's payload also holds the
+%LOCALAPPDATA%\\<app>\\license.dat; elsewhere as plain JSON, readable by the user only, in
+~/.config/<app>/license.json (<app>: convert.host.app_name()).  The offline_jwt's payload also holds the
 machine id hash the server knows this PC by ("machine"), so nothing has to be measured again here.
 Requests are signed exactly like the C++ machine check-in: HMAC-SHA256 of
 machine_id + product_slug + timestamp + nonce (+ the NIC list, which we leave empty) with the
@@ -24,7 +24,9 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
-APP_NAME = "PeelConvert"                    # licenseConfig.h kAppName
+from ... import host
+from ..guide import app_name
+
 DEFAULT_SERVER = "https://peeldev.com"      # licenseConfig.h kServerUrl
 
 
@@ -43,15 +45,15 @@ class Credentials:
 
 
 def server_url():
-    return (os.environ.get("PEELCONVERT_CLOUD_URL") or DEFAULT_SERVER).rstrip("/")
+    return (os.environ.get("PEEL_CLOUD_URL") or DEFAULT_SERVER).rstrip("/")
 
 
 def license_path():
     """Where the C++ store keeps the license (LocalCredentialStore::dataFilePath)."""
     if sys.platform == "win32":
         base = os.environ.get("LOCALAPPDATA") or str(Path.home() / "AppData" / "Local")
-        return Path(base) / APP_NAME / "license.dat"
-    return Path.home() / ".config" / APP_NAME / "license.json"
+        return Path(base) / host.app_name() / "license.dat"       # the app's licenseConfig.h kAppName
+    return Path.home() / ".config" / host.app_name() / "license.json"
 
 
 def _unprotect(data):
@@ -74,7 +76,7 @@ def load_credentials(path=None, unprotect=_unprotect):
     try:
         cipher = path.read_bytes()
     except OSError:
-        raise CloudAuthError("not_licensed", "PeelConvert is not activated on this computer yet.")
+        raise CloudAuthError("not_licensed", "%s is not activated on this computer yet." % app_name())
     try:
         data = json.loads(unprotect(cipher).decode("utf-8"))
         machine = _jwt_payload(data["offline_jwt"])["machine"]

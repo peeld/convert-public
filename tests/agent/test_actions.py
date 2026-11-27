@@ -94,7 +94,7 @@ class ProtocolTests(Base):
         self.assertIn("get_authoring_guide", reply["instructions"])
         tools = self.handler.handle({"jsonrpc": "2.0", "id": 2, "method": "tools/list"})["result"]["tools"]
         names = {t["name"] for t in tools}
-        self.assertTrue({"save_conversion", "test_conversion", "validate_conversion",
+        self.assertTrue({"save_op", "test_op", "validate_op",
                          "get_authoring_guide", "tool_capabilities"} <= names)
         self.assertTrue(all(t["inputSchema"]["type"] == "object" for t in tools))
 
@@ -114,9 +114,9 @@ class ProtocolTests(Base):
     def test_resource_and_prompt(self):
         res = self.handler.handle({"jsonrpc": "2.0", "id": 1, "method": "resources/read",
                                    "params": {"uri": mcp_server.GUIDE_URI}})["result"]
-        self.assertIn("conversion", res["contents"][0]["text"])
+        self.assertIn("Writing an op", res["contents"][0]["text"])
         prompt = self.handler.handle({"jsonrpc": "2.0", "id": 1, "method": "prompts/get",
-                                      "params": {"name": "new_conversion", "arguments": {"what": "make gifs"}}})
+                                      "params": {"name": "new_op", "arguments": {"what": "make gifs"}}})
         self.assertIn("make gifs", prompt["result"]["messages"][0]["content"]["text"])
 
     def test_stdio(self):
@@ -133,7 +133,7 @@ class ValidateTests(Base):
     def problems(self, **changes):
         entry = dict(GOOD, **changes)
         entry = {k: v for k, v in entry.items() if v is not None}
-        _, result = call(self.handler, "validate_conversion", definition=entry)
+        _, result = call(self.handler, "validate_op", definition=entry)
         return result
 
     def test_good(self):
@@ -169,18 +169,18 @@ class ValidateTests(Base):
             self.assertTrue(result["problems"], name)
 
     def test_definition_may_be_a_json_string(self):
-        error, result = call(self.handler, "validate_conversion", definition=json.dumps(GOOD))
+        error, result = call(self.handler, "validate_op", definition=json.dumps(GOOD))
         self.assertFalse(error)
         self.assertTrue(result["ok"])
-        error, _ = call(self.handler, "validate_conversion", definition="{nope")
+        error, _ = call(self.handler, "validate_op", definition="{nope")
         self.assertTrue(error)
 
 
 class SaveTests(Base):
     def test_save_list_load_delete(self):
-        error, saved = call(self.handler, "save_conversion", definition=GOOD)
+        error, saved = call(self.handler, "save_op", definition=GOOD)
         self.assertFalse(error, saved)
-        path = user_ops_dir() / "ai.audio.to-ogg.json"
+        path = user_ops_dir() / "ai" / "audio.to-ogg.json"
         self.assertTrue(path.is_file())
         self.assertEqual(json.loads(path.read_text())["output"], {"extension": "ogg"})
         self.assertTrue(any("not tested" in w for w in saved["warnings"]))
@@ -190,17 +190,17 @@ class SaveTests(Base):
         self.assertEqual(reg.problems, [])            # the app's own loader accepts it
         self.assertEqual(reg.get("audio.to-ogg").label, "Audio to OGG")
 
-        _, listing = call(self.handler, "list_conversions", query="audio.to-ogg")
-        self.assertEqual([c["origin"] for c in listing["conversions"]], ["made by an AI agent"])
-        self.assertEqual([c["id"] for c in actions.ai_conversions()], ["audio.to-ogg"])
+        _, listing = call(self.handler, "list_ops", query="audio.to-ogg")
+        self.assertEqual([c["origin"] for c in listing["ops"]], ["made by an AI agent"])
+        self.assertEqual([c["id"] for c in actions.ai_ops()], ["audio.to-ogg"])
 
-        error, again = call(self.handler, "save_conversion", definition=GOOD)
+        error, again = call(self.handler, "save_op", definition=GOOD)
         self.assertTrue(error)
         self.assertIn("overwrite", again)
-        error, _ = call(self.handler, "save_conversion", definition=dict(GOOD, label="New label"), overwrite=True)
+        error, _ = call(self.handler, "save_op", definition=dict(GOOD, label="New label"), overwrite=True)
         self.assertFalse(error)
 
-        error, deleted = call(self.handler, "delete_conversion", id="audio.to-ogg")
+        error, deleted = call(self.handler, "delete_op", id="audio.to-ogg")
         self.assertFalse(error, deleted)
         self.assertFalse(path.exists())
 
@@ -208,61 +208,61 @@ class SaveTests(Base):
         folder = user_ops_dir()
         folder.mkdir(parents=True)
         (folder / "mine.json").write_text(json.dumps(dict(GOOD, id="my.own", label="Mine")))
-        error, _ = call(self.handler, "save_conversion", definition=dict(GOOD, id="my.own"))
+        error, _ = call(self.handler, "save_op", definition=dict(GOOD, id="my.own"))
         self.assertTrue(error)
-        error, _ = call(self.handler, "delete_conversion", id="my.own")
+        error, _ = call(self.handler, "delete_op", id="my.own")
         self.assertTrue(error)
-        error, _ = call(self.handler, "delete_conversion", id="video.to-mp4")
+        error, _ = call(self.handler, "delete_op", id="video.to-mp4")
         self.assertTrue(error)
         self.assertTrue((folder / "mine.json").exists())
-        error, _ = call(self.handler, "delete_conversion", id="../../x")
+        error, _ = call(self.handler, "delete_op", id="../../x")
         self.assertTrue(error)
 
     def test_hand_written_python_ids_are_protected(self):
         folder = user_ops_dir()
         folder.mkdir(parents=True)
         (folder / "own.py").write_text('class X:\n    id = "py.own"\n')
-        error, _ = call(self.handler, "save_conversion", definition=dict(GOOD, id="py.own"))
+        error, _ = call(self.handler, "save_op", definition=dict(GOOD, id="py.own"))
         self.assertTrue(error)
 
     def test_invalid_is_not_written(self):
-        error, text = call(self.handler, "save_conversion", definition=dict(GOOD, tool="powershell"))
+        error, text = call(self.handler, "save_op", definition=dict(GOOD, tool="powershell"))
         self.assertTrue(error)
         self.assertFalse(list(user_ops_dir().glob("*")) if user_ops_dir().exists() else [])
 
 
 class TrialTests(Base):
-    def test_working_conversion_then_save_has_no_warning(self):
-        error, result = call(self.handler, "test_conversion", definition=GOOD)
+    def test_working_op_then_save_has_no_warning(self):
+        error, result = call(self.handler, "test_op", definition=GOOD)
         self.assertFalse(error, result)
         self.assertTrue(result["ok"], result)
         self.assertEqual(result["output"]["name"], "sample.ogg")
         self.assertGreater(result["output"]["bytes"], 0)
         self.assertEqual(os.path.splitext(result["command"][0])[0], "ffmpeg")   # the command is reported (.exe/.cmd aside)
-        _, saved = call(self.handler, "save_conversion", definition=GOOD)
+        _, saved = call(self.handler, "save_op", definition=GOOD)
         self.assertEqual(saved["warnings"], [])
 
-    def test_failing_conversion_reports_messages(self):
-        error, result = call(self.handler, "test_conversion", definition=X264)
+    def test_failing_op_reports_messages(self):
+        error, result = call(self.handler, "test_op", definition=X264)
         self.assertFalse(error)
         self.assertFalse(result["ok"])
         self.assertEqual(result["exit_code"], 1)
         self.assertIn("libx264", " ".join(result["messages"]))
 
     def test_invalid_definition_stops_before_running(self):
-        _, result = call(self.handler, "test_conversion", definition=dict(GOOD, tool="cmd"))
+        _, result = call(self.handler, "test_op", definition=dict(GOOD, tool="cmd"))
         self.assertEqual(result["stage"], "validation")
 
     def test_given_input_is_only_read(self):
         source = self.root / "mine.wav"
         source.write_bytes(b"DATA")
-        _, result = call(self.handler, "test_conversion", definition=GOOD, input_path=str(source))
+        _, result = call(self.handler, "test_op", definition=GOOD, input_path=str(source))
         self.assertTrue(result["ok"], result)
         self.assertEqual(source.read_bytes(), b"DATA")
         self.assertEqual(sorted(p.name for p in self.root.iterdir() if p.suffix == ".ogg"), [])
 
-    def test_existing_conversion_by_id(self):
-        _, result = call(self.handler, "test_conversion", id="audio.to-flac")
+    def test_existing_op_by_id(self):
+        _, result = call(self.handler, "test_op", id="audio.to-flac")
         self.assertTrue(result["ok"], result)
 
     def test_missing_tool_is_a_clear_error(self):
@@ -270,7 +270,7 @@ class TrialTests(Base):
         old = os.environ["PATH"]
         os.environ["PATH"] = ""
         try:
-            error, text = call(self.handler, "test_conversion", definition=GOOD)
+            error, text = call(self.handler, "test_op", definition=GOOD)
         finally:
             os.environ["PATH"] = old
         self.assertTrue(error)

@@ -5,7 +5,9 @@
 - engine/, ops/ and media/ never import agent/, update/ or any ui.
 - Ops import only from `convert` (the public API) and `convert.media`.
 - Only host.py imports _peelhost.
-- Nothing imports an app's module (convertapp), and nothing outside agent/ names an app.
+- Nothing imports an app's module (convertapp), and nothing names an app: the running app's
+  name comes from convert.host.  A line that must keep a name (a constant whose change would
+  lose data) says so with the comment "names the app on purpose".
 """
 import ast
 import re
@@ -20,9 +22,7 @@ sys.path.insert(0, str(ROOT))
 
 APP_MODULES = ("convertapp",)
 APP_NAMES = re.compile(r"Peel(Convert|Post)", re.IGNORECASE)
-# agent/'s guide and prompt text still name the app; step 7 of the ops restructure makes
-# them ask convert.host instead, and then this goes.
-APP_NAMES_ALLOWED = ("agent",)
+ON_PURPOSE = "names the app on purpose"
 
 
 def modules():
@@ -126,10 +126,8 @@ class ImportRuleTests(unittest.TestCase):
     def test_no_app_named(self):
         bad = []
         for parts, _, path, _ in self.found:
-            if parts[1] in APP_NAMES_ALLOWED:
-                continue
             for n, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
-                if APP_NAMES.search(line):
+                if APP_NAMES.search(line) and ON_PURPOSE not in line:
                     bad.append("%s:%d %s" % ("/".join(parts), n, line.strip()))
         self.check("an app named", bad)
 

@@ -1,4 +1,4 @@
-"""Talk to an AI service for "Describe a conversion".  Standard library only, no SDK, so the
+"""Talk to an AI service for "Describe an operation".  Standard library only, no SDK, so the
 embedded Python needs nothing new.  One provider today (Anthropic's Messages API); the loop in
 loop.py only sees `complete()`, so another provider can be added by writing a class with
 the same method.

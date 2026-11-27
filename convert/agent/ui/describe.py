@@ -1,4 +1,4 @@
-"""Qt side of "Describe a conversion": a window where the person types what they want, watches
+"""Qt side of "Describe an operation": a window where the person types what they want, watches
 progress, reviews the result and chooses Add or Discard.  The logic is in describe/loop.py (no Qt).
 
 The agent runs on a worker thread; its events come back to the UI thread through a Signal.
@@ -10,16 +10,16 @@ from PySide6.QtCore import QObject, Qt, Signal
 from PySide6.QtWidgets import (QComboBox, QDialog, QFrame, QHBoxLayout, QLabel, QLineEdit, QMessageBox,
                                QPlainTextEdit, QPushButton, QStackedLayout, QVBoxLayout, QWidget)
 
-from .. import actions
+from .. import actions, guide
 from ..describe import settings as describe_settings
 from ..describe.loop import Session
 from ..describe.model import AnthropicModel
 
 KEY_URL = "https://console.anthropic.com/settings/keys"
 
-_INTRO = ("Tell PeelConvert what you want to turn into what, in your own words. It will build the "
-          "conversion, try it on a small test file, and show it to you before adding it.")
-_PRIVACY = ("Your description, and the conversions you already have, are sent to the AI service you "
+_INTRO = ("Tell %s what you want to turn into what, in your own words. It will build the "
+          "operation, try it on a small test file, and show it to you before adding it.")
+_PRIVACY = ("Your description, and the operations you already have, are sent to the AI service you "
             "chose, using your own key. Your files are never sent. Nothing is added until you say so.")
 
 
@@ -36,7 +36,7 @@ def _note(text):
 class DescribeDialog(QDialog):
     def __init__(self, on_added, parent=None, model_factory=None):
         super().__init__(parent)
-        self.setWindowTitle("Describe a conversion")
+        self.setWindowTitle("Describe an operation")
         self.setMinimumWidth(560)
         self.on_added = on_added
         self.model_factory = model_factory or (lambda key, name: AnthropicModel(key, name))
@@ -58,9 +58,9 @@ class DescribeDialog(QDialog):
     def _build_setup(self):
         page = QWidget()
         box = QVBoxLayout(page)
-        box.addWidget(_note("To describe a conversion in your own words, PeelConvert needs an API key from "
-                            "an AI service (Anthropic). You pay that service directly for what you use; a "
-                            "conversion usually costs a few cents."))
+        box.addWidget(_note("To describe an operation in your own words, %s needs an API key from "
+                            "an AI service (Anthropic). You pay that service directly for what you use; "
+                            "making an operation usually costs a few cents." % guide.app_name()))
         link = QPushButton("Get a key (opens your browser)")
         link.clicked.connect(lambda: webbrowser.open(KEY_URL))
         box.addWidget(link)
@@ -108,7 +108,7 @@ class DescribeDialog(QDialog):
     def _build_main(self):
         page = QWidget()
         box = QVBoxLayout(page)
-        box.addWidget(_note(_INTRO))
+        box.addWidget(_note(_INTRO % guide.app_name()))
         self.ask = QPlainTextEdit()
         self.ask.setPlaceholderText("For example: turn any video into a small animated GIF")
         self.ask.setFixedHeight(80)
@@ -150,7 +150,7 @@ class DescribeDialog(QDialog):
         row.addStretch(1)
         self.discard = QPushButton("Discard")
         self.discard.clicked.connect(self._discard)
-        self.add = QPushButton("Add to my conversions")
+        self.add = QPushButton("Add to my operations")
         self.add.clicked.connect(self._add)
         row.addWidget(self.discard)
         row.addWidget(self.add)
@@ -246,9 +246,9 @@ class DescribeDialog(QDialog):
             return
         definition = self.proposal["definition"]
         try:
-            actions.save_conversion({"definition": definition, "overwrite": bool(self.proposal.get("replaces"))})
+            actions.save_op({"definition": definition, "overwrite": bool(self.proposal.get("replaces"))})
         except actions.ToolError as exc:
-            QMessageBox.warning(self, "Add conversion", str(exc))
+            QMessageBox.warning(self, "Add operation", str(exc))
             return
         self.card.hide()
         self.proposal = None

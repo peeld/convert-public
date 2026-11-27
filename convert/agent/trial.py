@@ -1,20 +1,20 @@
-"""Try a conversion on a sample file without touching the user's files.
+"""Try an op on a sample file without touching the user's files.
 
 Pure Python (no PeelCore, no Qt).  Used by the MCP actions (actions.py) so an AI agent can
 test a draft before saving it, and runnable from a plain interpreter in tests.
 
-    make_sample(conversion, folder)      -> (path, warnings)   a tiny generated input file
-    run_trial(conversion, source, ...)   -> dict               what happened, JSON-friendly
+    make_sample(op, folder)      -> (path, warnings)   a tiny generated input file
+    run_trial(op, source, ...)   -> dict               what happened, JSON-friendly
 """
 import json
 import os
 import subprocess
-import threading
 import time
 
 from ..engine import tools
 from ..engine.op import TOOL_FLAGS, OpError
-from ..engine.run import job_spec
+from ..engine.run import ToolFailed, job_spec, run_job
+from . import guide
 
 _NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
@@ -39,21 +39,21 @@ def _ffmpeg_run(ffmpeg, args, timeout=60):
     return proc.returncode, proc.stderr.decode("utf-8", "replace").strip()
 
 
-def _first_ext(conversion):
-    for ext in conversion.inputs:
+def _first_ext(op):
+    for ext in op.inputs:
         ext = ext.lower().lstrip(".")
         if ext and ext != "*":
             return ext
     return "mkv"
 
 
-def make_sample(conversion, folder):
-    """A short generated file the conversion accepts, in `folder`.  Returns (path, warnings)."""
+def make_sample(op, folder):
+    """A short generated file the op accepts, in `folder`.  Returns (path, warnings)."""
     ffmpeg = tools.find("ffmpeg")
     if not ffmpeg:
         raise TrialError("ffmpeg is not installed, so no sample file can be made. Pass input_path, "
-                         "or ask the person to let PeelConvert install ffmpeg first.")
-    ext = _first_ext(conversion)
+                         "or ask the person to let the app install ffmpeg first.")
+    ext = _first_ext(op)
     video = ["-f", "lavfi", "-i", "testsrc=duration=2:size=320x240:rate=25"]
     audio = ["-f", "lavfi", "-i", "sine=frequency=440:duration=2"]
     if ext in AUDIO_EXTS:
@@ -116,95 +116,68 @@ def describe_output(path):
     return out
 
 
-def run_trial(conversion, source, timeout=60.0):
-    """Run `conversion` on `source` (read only) with the output in a temporary folder.
+def run_trial(op, source, timeout=60.0):
+    """Run `op` on `source` (read only) with the output in a temporary folder, through
+    engine.run.run_job with a timeout.
 
     Returns a dict: ok, command, exit_code, seconds, messages (the last lines the tool printed),
     and when it worked output (name, size, and ffprobe's view of it).  Raises TrialError when the
     tool is missing.  The temporary output is always deleted."""
     import tempfile
-    exe = tools.tool_path(conversion.tool)
-    if not tools.available(conversion.tool):
-        raise TrialError("%s is not installed on this computer yet" % conversion.tool)
+    exe = tools.tool_path(op.tool)
+    if not tools.available(op.tool):
+        raise TrialError("%s is not installed on this computer yet" % op.tool)
     if not os.path.isfile(source):
         raise TrialError("input file not found: " + source)
-    reason = conversion.unavailable()
+    reason = op.unavailable()
     if reason:
         raise TrialError(reason)
     started = time.monotonic()
-    with tempfile.TemporaryDirectory(prefix="peelconvert-trial-") as tmp:
+    with tempfile.TemporaryDirectory(prefix=guide.app_slug() + "-trial-") as tmp:
         result = {"ok": False, "input": os.path.basename(source)}
         try:
-            output = os.path.join(tmp, conversion.output_name(source))
-            job = job_spec(conversion, os.path.abspath(source), output, exe or "")
+            output = os.path.join(tmp, op.output_name(source))
+            spec = job_spec(op, os.path.abspath(source), output, exe or "")
         except Exception as exc:          # a bad arg value or format field: report it
             result.update(exit_code=None, problem=str(exc))
             return result
-        if conversion.kind == "python":
-            result.update(_run_own(conversion, job, timeout))
-        else:
-            argv = [exe, *TOOL_FLAGS, *conversion.build_command(job, **job.args)]
-            shown = [a.replace(job.input, "<input>").replace(job.output, "<output>") for a in argv[1:]]
+        if op.kind != "python":
+            argv = [exe, *TOOL_FLAGS, *op.build_command(spec, **spec.args)]
+            shown = [a.replace(spec.input, "<input>").replace(spec.output, "<output>") for a in argv[1:]]
             result["command"] = [os.path.basename(argv[0])] + shown
-            result.update(_run_process(argv, timeout))
+        stderr = []
+
+        def log(stream, text):
+            if stream == "stderr":
+                stderr.append(text)
+
+        try:
+            run_job(op, spec, log=log, timeout=timeout)
+            result["exit_code"] = 0
+        except ToolFailed as exc:
+            result.update(exit_code=exc.exit_code, messages=_tail(stderr))
+        except OpError as exc:            # timed out, wrote nothing, or a python op said why
+            text = str(exc)
+            if text.startswith("timed out"):
+                result.update(exit_code=None, problem=text, messages=_tail(stderr))
+            elif "without writing the output" in text:
+                result.update(exit_code=0, problem="the tool finished without writing the output file")
+            else:
+                result.update(exit_code=1, messages=_tail(stderr) + [text])
+        except Exception as exc:          # noqa: BLE001 - report, never crash the server
+            result.update(exit_code=1, messages=["%s: %s" % (type(exc).__name__, exc)])
         result["seconds"] = round(time.monotonic() - started, 2)
-        if result.get("exit_code") == 0:
-            result.pop("messages", None)          # a good run's banner is noise; a failure keeps its tail
-        if result.get("exit_code") == 0 and os.path.isfile(job.output):
-            size = os.path.getsize(job.output)
-            result["output"] = {"name": conversion.output_name(source), "bytes": size}
+        if result.get("exit_code") == 0 and os.path.isfile(output):
+            size = os.path.getsize(output)
+            result["output"] = {"name": os.path.basename(output), "bytes": size}
             if size == 0:
                 result["problem"] = "the tool finished but wrote an empty file"
             else:
                 result["ok"] = True
-                result["output"].update(describe_output(job.output))
-        elif result.get("exit_code") == 0:
-            result["problem"] = "the tool finished without writing the output file"
+                result["output"].update(describe_output(output))
     return result
 
 
-def _run_process(argv, timeout):
-    proc = subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                            stderr=subprocess.PIPE, creationflags=_NO_WINDOW)
-    try:
-        _, err = proc.communicate(timeout=timeout)
-    except subprocess.TimeoutExpired:
-        proc.kill()
-        _, err = proc.communicate()
-        return {"exit_code": None, "problem": "timed out after %g seconds" % timeout,
-                "messages": _tail(err)}
-    return {"exit_code": proc.returncode, "messages": _tail(err)}
-
-
-def _run_own(conversion, job, timeout):
-    cancel = threading.Event()
-    box = {}
-    procs = []
-
-    def work():
-        try:
-            os.makedirs(os.path.dirname(job.output), exist_ok=True)
-            conversion.run(job, cancel, procs.append, **job.args)
-            box["exit_code"] = 0
-        except OpError as exc:
-            box.update(exit_code=1, messages=[str(exc)])
-        except Exception as exc:      # noqa: BLE001 - report, never crash the server
-            box.update(exit_code=1, messages=["%s: %s" % (type(exc).__name__, exc)])
-
-    thread = threading.Thread(target=work, daemon=True)
-    thread.start()
-    thread.join(timeout)
-    if thread.is_alive():
-        cancel.set()
-        for proc in procs:
-            try:
-                proc.terminate()
-            except OSError:
-                pass
-        return {"exit_code": None, "problem": "timed out after %g seconds" % timeout}
-    return box
-
-
-def _tail(data):
-    lines = [l.rstrip() for l in data.decode("utf-8", "replace").splitlines() if l.strip()]
+def _tail(lines):
+    lines = [l.rstrip() for l in lines if l.strip() and not l.lstrip().startswith("timed out after")]
     return lines[-_TAIL_LINES:]

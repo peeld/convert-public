@@ -1,4 +1,4 @@
-"""Qt side of "let an AI write conversions": the Connect window, the menu and button, and the
+"""Qt side of "let an AI write operations": the Connect window, the menu and button, and the
 watcher that picks up files an agent saved.  The logic is in mcp/service.py, actions.py and
 mcp/server.py; this file only shows things.
 
@@ -11,16 +11,15 @@ from PySide6.QtGui import QDesktopServices, QFont, QGuiApplication
 from PySide6.QtWidgets import (QApplication, QComboBox, QDialog, QFrame, QHBoxLayout, QLabel, QLineEdit,
                                QListWidget, QMenu, QMessageBox, QPlainTextEdit, QPushButton, QVBoxLayout)
 
-from ...engine.folders import user_ops_dir
-from .. import actions
+from .. import actions, guide
 from ..cloud.client import CloudClient, CloudError
 from ..mcp.server import starter_prompt
 from ..mcp.service import AgentService, client_setups
 
-_INTRO = ("An AI assistant can build new conversions for you. Connect it once, then just tell it what "
-          "you want (for example \"turn my phone videos into small GIFs\"). It writes the conversion, "
+_INTRO = ("An AI assistant can build new operations for you. Connect it once, then just tell it what "
+          "you want (for example \"turn my phone videos into small GIFs\"). It writes the operation, "
           "tests it, and adds it to the list in this app.\n"
-          "Conversions are saved on this computer only. The AI can only use tools PeelConvert already "
+          "Operations are saved on this computer only. The AI can only use tools %s already "
           "has, and it cannot change your files. (What you type to the AI app goes to that AI's company, "
           "as usual.)")
 
@@ -67,7 +66,7 @@ class ConnectDialog(QDialog):
         self.setMinimumWidth(640)
         root = QVBoxLayout(self)
         root.setSpacing(8)
-        root.addWidget(_note(_INTRO))
+        root.addWidget(_note(_INTRO % guide.app_name()))
         root.addWidget(_line())
 
         # 1. switch on
@@ -107,7 +106,7 @@ class ConnectDialog(QDialog):
                              "Do not share it."))
 
         # 3. ask
-        root.addWidget(_heading("3. Ask for a conversion"))
+        root.addWidget(_heading("3. Ask for an operation"))
         root.addWidget(_note("Describe what you want, copy the request, and paste it into your AI app."))
         row = QHBoxLayout()
         self.what = QLineEdit()
@@ -125,7 +124,7 @@ class ConnectDialog(QDialog):
         self.cloud_state = QLabel("Not checked yet")
         self.cloud_state.setWordWrap(True)
         self.cloud_button = QPushButton("Check sign-in")
-        self.cloud_button.setToolTip("Signs in with this computer's PeelConvert license")
+        self.cloud_button.setToolTip("Signs in with this computer's %s license" % guide.app_name())
         self.cloud_button.clicked.connect(self._check_cloud)
         row.addWidget(self.cloud_state, 1)
         row.addWidget(self.cloud_button)
@@ -136,7 +135,7 @@ class ConnectDialog(QDialog):
 
         # 4. what it made
         root.addWidget(_line())
-        root.addWidget(_heading("Conversions your AI made"))
+        root.addWidget(_heading("Operations your AI made"))
         self.made = QListWidget()
         self.made.setFixedHeight(90)
         root.addWidget(self.made)
@@ -153,7 +152,7 @@ class ConnectDialog(QDialog):
         row.addStretch(1)
         row.addWidget(reset)
         root.addLayout(row)
-        self.path_note = _note("Saved on this computer only: %s" % user_ops_dir())
+        self.path_note = _note("Saved on this computer only: %s" % actions.ai_dir())
         root.addWidget(self.path_note)
         row = QHBoxLayout()
         row.addStretch(1)
@@ -213,18 +212,18 @@ class ConnectDialog(QDialog):
         self.snippet.setPlainText(text)
 
     def refresh_list(self):
-        items = actions.ai_conversions()
+        items = actions.ai_ops()
         shown = [(c["id"], c["label"]) for c in items]
         if shown == self._shown:
             return
         self._shown = shown
         self.made.clear()
         if not items:
-            self.made.addItem("(nothing yet: ask your AI for a conversion)")
+            self.made.addItem("(nothing yet: ask your AI for an operation)")
             self.made.item(0).setFlags(Qt.NoItemFlags)
-        for conv in items:
-            self.made.addItem("%s   [%s]" % (conv["label"], conv["group"]))
-            self.made.item(self.made.count() - 1).setData(Qt.UserRole, conv["id"])
+        for op in items:
+            self.made.addItem("%s   [%s]" % (op["label"], op["group"]))
+            self.made.item(self.made.count() - 1).setData(Qt.UserRole, op["id"])
 
     # ---- cloud ----
     def _check_cloud(self):
@@ -268,23 +267,24 @@ class ConnectDialog(QDialog):
         conv_id = item.data(Qt.UserRole) if item else None
         if not conv_id:
             return
-        if QMessageBox.question(self, "Delete conversion", "Delete \"%s\"?" % item.text().split("   [")[0]) \
+        if QMessageBox.question(self, "Delete operation", "Delete \"%s\"?" % item.text().split("   [")[0]) \
                 == QMessageBox.Yes:
             try:
-                actions.delete_conversion({"id": conv_id})
+                actions.delete_op({"id": conv_id})
             except actions.ToolError as exc:
-                QMessageBox.warning(self, "Delete conversion", str(exc))
+                QMessageBox.warning(self, "Delete operation", str(exc))
             self.refresh_list()
 
 
 def open_folder():
-    folder = user_ops_dir()
+    folder = actions.ai_dir()
     folder.mkdir(parents=True, exist_ok=True)
     QDesktopServices.openUrl(QUrl.fromLocalFile(str(folder)))
 
 
 def _folder_signature():
-    folder = user_ops_dir()
+    """What is in the AI ops folder (userPython/ops/ai/), to notice an agent's save."""
+    folder = actions.ai_dir()
     if not folder.is_dir():
         return ()
     out = []
@@ -308,7 +308,7 @@ class AgentUi:
         self.dialog = None
         self.describe = None
         try:
-            user_ops_dir().mkdir(parents=True, exist_ok=True)     # the home of AI-made conversions
+            actions.ai_dir().mkdir(parents=True, exist_ok=True)   # the home of AI-made operations
         except OSError:
             pass
         if self.service.enabled:
@@ -316,13 +316,13 @@ class AgentUi:
         QApplication.instance().aboutToQuit.connect(self.service.stop)
 
         menu = window.menuBar().addMenu("&AI")
-        menu.addAction("Describe a conversion...").triggered.connect(self.show_describe)
+        menu.addAction("Describe an operation...").triggered.connect(self.show_describe)
         menu.addAction("Connect an AI agent...").triggered.connect(self.show_dialog)
-        menu.addAction("Open the AI conversions folder").triggered.connect(open_folder)
+        menu.addAction("Open the AI operations folder").triggered.connect(open_folder)
         self._add_panel_button()
 
         self._signature = _folder_signature()
-        self._known = {c["id"] for c in actions.ai_conversions()}
+        self._known = {c["id"] for c in actions.ai_ops()}
         self._timer = QTimer(window)
         self._timer.setInterval(2000)
         self._timer.timeout.connect(self._poll)
@@ -344,9 +344,9 @@ class AgentUi:
         self.describe.activateWindow()
 
     def _added(self, definition):
-        """The person pressed Add in the describe window: show the new conversion."""
+        """The person pressed Add in the describe window: show the new operation."""
         self._signature = _folder_signature()
-        self._known = {c["id"] for c in actions.ai_conversions()}
+        self._known = {c["id"] for c in actions.ai_ops()}
         self.controller.reload()
         self.window.setMessage("Added: %s" % definition.get("label", definition["id"]))
         try:
@@ -364,11 +364,11 @@ class AgentUi:
         try:
             panel = self.controller.panel
             reload_button = next(b for b in panel.findChildren(QPushButton) if b.text() == "Reload")
-            describe = QPushButton("Describe a conversion...", panel)
-            describe.setToolTip("Type what you want and let AI build the conversion")
+            describe = QPushButton("Describe an operation...", panel)
+            describe.setToolTip("Type what you want and let AI build the operation")
             describe.clicked.connect(self.show_describe)
             button = QPushButton("Connect AI...", panel)
-            button.setToolTip("Let an AI assistant write new conversions for you")
+            button.setToolTip("Let an AI assistant write new operations for you")
             button.clicked.connect(self.show_dialog)
             outer = panel.layout()
             for i in range(outer.count()):
@@ -384,17 +384,17 @@ class AgentUi:
             pass
 
     def _poll(self):
-        """A file appeared or changed in the conversions folder (an agent saved one): reload."""
+        """A file appeared or changed in the operations folder (an agent saved one): reload."""
         signature = _folder_signature()
         if signature == self._signature:
             return
         self._signature = signature
         self.controller.reload()
-        now = {c["id"]: c["label"] for c in actions.ai_conversions()}
+        now = {c["id"]: c["label"] for c in actions.ai_ops()}
         added = [label for cid, label in now.items() if cid not in self._known]
         self._known = set(now)
         if added:
-            self.window.setMessage("New conversion from your AI: %s" % ", ".join(added))
+            self.window.setMessage("New operation from your AI: %s" % ", ".join(added))
             if self.dialog is not None:
                 self.dialog.refresh_list()
 

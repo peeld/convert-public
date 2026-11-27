@@ -1,4 +1,4 @@
-"""The "Describe a conversion" agent loop.  No Qt: the UI runs `Session.send` on a worker thread
+"""The "Describe an operation" agent loop.  No Qt: the UI runs `Session.send` on a worker thread
 and receives events through a callback.
 
     session = Session(model, emit)         # emit(event_dict) is called from the worker thread
@@ -8,7 +8,7 @@ and receives events through a callback.
 Events (all dicts with "type"): status {text}, message {text}, question {text}, proposal {definition,
 test, warnings, replaces}, error {kind, text}, done {rounds, usage}.
 
-The agent can only call the read/test tools and propose_conversion (actions.AGENT_TOOLS); nothing
+The agent can only call the read/test actions and propose_op (actions.AGENT_ACTIONS); nothing
 is saved from here.  Only the person's Add button saves.
 """
 import json
@@ -22,14 +22,14 @@ MAX_ROUNDS = 12
 MAX_RESULT_CHARS = 6000
 
 STATUS = {
-    "get_authoring_guide": "Reading how conversions are written...",
-    "list_conversions": "Looking at the conversions you already have...",
-    "get_conversion": "Looking at an existing conversion...",
+    "get_authoring_guide": "Reading how operations are written...",
+    "list_ops": "Looking at the operations you already have...",
+    "get_op": "Looking at an existing operation...",
     "list_tools": "Checking which tools are installed...",
     "tool_capabilities": "Checking what the tool can do...",
-    "validate_conversion": "Checking the draft...",
-    "test_conversion": "Trying it on a sample file...",
-    "propose_conversion": "Getting it ready for you...",
+    "validate_op": "Checking the draft...",
+    "test_op": "Trying it on a sample file...",
+    "propose_op": "Getting it ready for you...",
 }
 
 
@@ -68,8 +68,8 @@ class Session:
                                        "or in smaller pieces."})
                     break
                 rounds += 1
-                reply = self.model.complete(guide.DESCRIBE_RULES, self.messages,
-                                            actions.AGENT_TOOLS, self._cancel)
+                reply = self.model.complete(guide.describe_rules(), self.messages,
+                                            actions.AGENT_ACTIONS, self._cancel)
                 self._count(reply.usage)
                 self.messages.append({"role": "assistant", "content": reply.content})
                 if reply.text:
@@ -117,7 +117,7 @@ class Session:
                 out, is_error = {"error": str(exc)}, True
             except Exception as exc:      # noqa: BLE001
                 out, is_error = {"error": "%s: %s" % (type(exc).__name__, exc)}, True
-            if call.name == "propose_conversion" and not is_error and proposal is None:
+            if call.name == "propose_op" and not is_error and proposal is None:
                 proposal = {k: out[k] for k in ("definition", "test", "warnings", "replaces")}
             results.append(self._result(call.id, out if is_error or not isinstance(out, str) else out, is_error))
         return results, proposal

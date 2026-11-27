@@ -8,8 +8,9 @@ one, adding a tool other than ffmpeg, or adding a new kind of job. Read it befor
 > (`Ops Restructure Plan.md` in the PeelConvert repo). The package layout, the class names and
 > host API 4, the job type names `job.op` / `job.install`, the panel's `setOps` /
 > `filesAdded(paths, opId)`, schema 1 with args (§2.1–2.2, `engine/args.py`), the arg editor
-> and its panel API (§2.2, §3) and the agent's schema-1 checks are in place. Still to come: the
-> agent's action names, guide wording, `ops/ai/` and trial on `run_job` (§9). Where the code and this page disagree, this page is the
+> and its panel API (§2.2, §3) and the agent (§9: action names, guide, `ops/ai/`, trial on
+> `run_job`, no app names) are in place. Still to come: §9 moving to `convert/agent/README.md`
+> and the other docs (step 8), and PeelPost following (step 9). Where the code and this page disagree, this page is the
 > target.
 
 This repository (`convert-public`) holds the operations that every Peel app offering them loads.
@@ -998,7 +999,7 @@ never import it.
 ```
 agent/
   README.md          this section, expanded
-  guide.py           the text an agent reads: server instructions, the authoring guide, DESCRIBE_RULES
+  guide.py           the text an agent reads: instructions(), guide(), describe_rules(); the app's name from convert.host
   actions.py         the calls an AI can make, and the limits on them
   trial.py           sample file + trial run, built on engine.run.run_job with a timeout
   keystore.py        DPAPI / 0600 secret storage, shared by describe and cloud
@@ -1023,7 +1024,7 @@ ops for them. It is off until the person turns it on in **AI > Connect an AI age
   The secret and port are in `<user data>/agent.json`. Host and Origin are checked, so a web page
   in the person's browser cannot talk to it. Without the app, `python -m convert.agent.mcp.server`
   speaks stdio (same actions).
-- **Actions:** `get_authoring_guide`, `list_ops`, `get_op`, `list_tools`, `tool_capabilities`,
+- **Actions** (`actions.ACTIONS`; the in-app agent gets `actions.AGENT_ACTIONS`): `get_authoring_guide`, `list_ops`, `get_op`, `list_tools`, `tool_capabilities`,
   `validate_op`, `test_op`, `save_op`, `delete_op`. (MCP calls these "tools"; in this code base
   they are actions, and "tool" means a program.)
 - **What an agent may do** is enforced in `agent/actions.py`, not in the prompt: JSON definitions
@@ -1035,7 +1036,8 @@ ops for them. It is off until the person turns it on in **AI > Connect an AI age
 - **Where files go:** `<user data>/userPython/ops/ai/<id>.json`, one file per op, on that person's
   computer only. They are personal: nothing here assumes they are committed, pushed or
   contributed. The app polls the folder every 2 seconds and reloads when it changes, so a saved op
-  shows up without pressing Reload.
+  shows up without pressing Reload. `actions.ai_dir()` is that folder; anything else under
+  `userPython/ops/` counts as the person's own.
 - **Changing the actions or the guide:** edit `agent/actions.py` / `agent/guide.py`. If an op rule
   changes (a new forbidden flag, a new field), change it in the checks and in the guide together,
   and add a case to `tests/agent/test_actions.py`.
@@ -1049,7 +1051,7 @@ The person types what they want. `agent.describe.loop.Session` runs a model
 plus `propose_op`. It has no save or delete, so only the Add button in `agent/ui/describe.py`
 writes a file (through `save_op`, which re-checks everything). `propose_op` refuses a definition
 that has not passed `test_op` in this session. `input_path` is removed from action arguments so
-the model cannot read the person's files. The system prompt is `guide.DESCRIBE_RULES`.
+the model cannot read the person's files. The system prompt is `guide.describe_rules()`.
 
 - Events from the loop: status, message, question, proposal, error, done. The UI receives them on a
   Qt Signal from the worker thread. Never touch widgets from the thread.
@@ -1074,5 +1076,5 @@ headers (the same message as machine-checkin, without the NIC list) and gets a 1
 
 The server side is in the `web` project: `licensing/cloud_token.py` (token and JWKS endpoints,
 `ProductEntitlement` model) and the `cloud` module (`/api/cloud/v1/status`, `/me`). Set
-`PEELCONVERT_CLOUD_URL` to point the app at a dev server. Tests: `tests/agent/test_cloud.py` (fake
+`PEEL_CLOUD_URL` to point the app at a dev server. Tests: `tests/agent/test_cloud.py` (fake
 server).
