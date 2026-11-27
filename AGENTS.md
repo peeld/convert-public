@@ -7,10 +7,9 @@ one, adding a tool other than ffmpeg, or adding a new kind of job. Read it befor
 > **Status (2026-11-27).** This page describes the layout and words of the ops restructure
 > (`Ops Restructure Plan.md` in the PeelConvert repo). The package layout, the class names and
 > host API 4, the job type names `job.op` / `job.install`, the panel's `setOps` /
-> `filesAdded(paths, opId)`, schema 1 with args (§2.1–2.2, `engine/args.py`) and the agent's
-> schema-1 checks are in place. Still to come: the arg editor with the panel's `argsRequested`,
-> `opSelected` and `setArgsAvailable` (§2.2, §3), and the agent's action names, guide wording,
-> `ops/ai/` and trial on `run_job` (§9). Where the code and this page disagree, this page is the
+> `filesAdded(paths, opId)`, schema 1 with args (§2.1–2.2, `engine/args.py`), the arg editor
+> and its panel API (§2.2, §3) and the agent's schema-1 checks are in place. Still to come: the
+> agent's action names, guide wording, `ops/ai/` and trial on `run_job` (§9). Where the code and this page disagree, this page is the
 > target.
 
 This repository (`convert-public`) holds the operations that every Peel app offering them loads.
@@ -634,7 +633,8 @@ Everything public on `ConvertPanel` (`src/convertpanel.h`) can be called from Py
 | `panel.pipeline()` | the `work.Pipeline` (C++-owned; never store jobs elsewhere as the source of truth) |
 | `panel.outputDir()` / `setOutputDir(text)` | the Output field |
 | `panel.setOps(ids, labels, groups)` | fill the group and operation combo boxes (lists of the same length; groups must not be empty; the id comes back in `filesAdded` and `argsRequested`) |
-| `panel.setArgsAvailable(bool)` | enable or disable the args button for the selected op |
+| `panel.currentOp()` | the id of the op the combo box shows, `""` when there is none |
+| `panel.setArgsAvailable(bool)` | enable or disable the Arguments... button for the selected op (the panel disables it whenever the op changes, until Python answers `opSelected`) |
 | `panel.setNotice(text, installButton=False)` | yellow banner; empty text hides it |
 | `panel.confirm(title, text)` | modal Yes/No, returns bool |
 | `panel.run()` | unpause the executor; it pauses itself and emits `queueIdle` when nothing is left |

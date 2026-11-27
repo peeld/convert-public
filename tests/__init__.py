@@ -4,7 +4,8 @@
 
 They use a fake PeelCore and a fake _peelhost (tests/fakecore) and fake tools (Python
 scripts), so they need neither the C++ build nor a real ffmpeg.  The folders mirror the
-package: engine/, ops/, media/, agent/, update/.
+package: engine/, ops/, media/, agent/, update/, ui/ (ui/ needs PySide6 and is skipped
+without it).
 
 Importing this package puts the repository root and tests/fakecore on sys.path.
 """
