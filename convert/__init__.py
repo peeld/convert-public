@@ -1,21 +1,36 @@
-"""The file operations of the Peel apps (convert-public).
+"""The operations of the Peel apps (convert-public).
 
-The app owns the window and the work queue (a work::Pipeline) and its own glue.
-This package knows about conversions and tools, and works in any app:
+The app owns the window and the work queue (a work::Pipeline) and its own glue.  This
+package knows about ops and tools, and works in any app.  What an op author uses is here:
 
-    host        what the running app says: its name, its user data folder (no Qt, no PeelCore)
-    conversion  Conversion base class, JSON and Python loading, the registry
-    paths       output-path rules (pure functions, no Qt, no PeelCore)
-    tools       finding and downloading ffmpeg and other tools
-    run         one conversion on one file, with callbacks (no Qt, no PeelCore)
-    ops         ConvertOp and InstallToolOp (work::Job subclasses; need PeelCore), and
-                how many of each run at once (apply_limits)
-    update_*    self-update from signed releases (update_ui needs PySide6)
-    check       `python -m convert.check` validates every conversion definition
+    Op          one operation definition (subclass it, or declare it in JSON)
+    JobSpec     everything one run of an op needs: input, output, tool path, values
+    OpError     raise it from an op with a message for the user
+    register    decorator that adds an Op to the registry
+    registry    every op the app offers
+    app_name()  the running app's name, "" when there is none
 
-Only `conversion` and `paths` are imported here, so they work without PeelCore.
+The rest of the package (AGENTS.md section 2):
+
+    host        what the running app says: its name, its user data folder
+    engine/     loading, checking and running ops; engine/jobs.py holds the queue's jobs
+    ops/        the shipped ops, one folder per tool, one file per group
+    media/      facts about files (ffprobe, FBX, timecode, WAV, ffmpeg helpers)
+    agent/      everything AI
+    update/     self-update from signed releases
+
+Importing this package imports neither PeelCore nor Qt.
 """
-from .conversion import Conversion, Job, migrate_user_conversions, register, registry, user_dir, user_python_dir
+from .engine.op import JobSpec, Op, OpError
+from .engine.registry import register, registry
 
-__all__ = ["Conversion", "Job", "register", "registry", "user_dir",
-           "user_python_dir", "migrate_user_conversions"]
+__all__ = ["Op", "JobSpec", "OpError", "register", "registry", "app_name"]
+
+
+def app_name():
+    """The running app's name (for metadata an op writes), "" when there is none."""
+    from . import host
+    try:
+        return host.app_name()
+    except host.HostError:
+        return ""

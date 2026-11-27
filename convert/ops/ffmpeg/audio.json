@@ -1,0 +1,122 @@
+[
+  {
+    "id": "video.extract-mp3",
+    "label": "Extract audio to MP3",
+    "group": "Audio",
+    "inputs": [
+      "mov",
+      "mkv",
+      "avi",
+      "webm",
+      "mp4",
+      "m4v",
+      "wmv",
+      "flv",
+      "mpg",
+      "mpeg",
+      "ts",
+      "mts",
+      "m2ts",
+      "3gp",
+      "ogv"
+    ],
+    "output_ext": "mp3",
+    "command": [
+      "-i",
+      "{input}",
+      "-vn",
+      "-c:a",
+      "libmp3lame",
+      "-q:a",
+      "2",
+      "{output}"
+    ],
+    "tool": "ffmpeg"
+  },
+  {
+    "id": "audio.to-mp3",
+    "label": "Audio to MP3",
+    "group": "Audio",
+    "inputs": [
+      "wav",
+      "flac",
+      "mp3",
+      "m4a",
+      "aac",
+      "ogg",
+      "oga",
+      "opus",
+      "wma",
+      "aiff",
+      "aif"
+    ],
+    "output_ext": "mp3",
+    "command": [
+      "-i",
+      "{input}",
+      "-vn",
+      "-c:a",
+      "libmp3lame",
+      "-q:a",
+      "2",
+      "{output}"
+    ],
+    "tool": "ffmpeg"
+  },
+  {
+    "id": "audio.to-flac",
+    "label": "Audio to FLAC",
+    "group": "Audio",
+    "inputs": [
+      "wav",
+      "flac",
+      "mp3",
+      "m4a",
+      "aac",
+      "ogg",
+      "oga",
+      "opus",
+      "wma",
+      "aiff",
+      "aif"
+    ],
+    "output_ext": "flac",
+    "command": [
+      "-i",
+      "{input}",
+      "-vn",
+      "-c:a",
+      "flac",
+      "{output}"
+    ],
+    "tool": "ffmpeg"
+  },
+  {
+    "id": "audio.to-wav",
+    "label": "Audio to WAV",
+    "group": "Audio",
+    "inputs": [
+      "wav",
+      "flac",
+      "mp3",
+      "m4a",
+      "aac",
+      "ogg",
+      "oga",
+      "opus",
+      "wma",
+      "aiff",
+      "aif"
+    ],
+    "output_ext": "wav",
+    "command": [
+      "-i",
+      "{input}",
+      "-vn",
+      "-c:a",
+      "pcm_s16le",
+      "{output}"
+    ],
+    "tool": "ffmpeg"
+  }
+]

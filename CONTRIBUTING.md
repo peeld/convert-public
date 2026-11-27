@@ -16,7 +16,7 @@ coding agents as much as for people.
 2. Add your conversion (a JSON file, or a `.py` file when JSON cannot say it) and tests.
    `AGENTS.md` has the recipes. Tests run with plain Python, no app build needed:
 
-       python -m unittest discover -s tests
+       python -m unittest discover -s tests -t .
        PYTHONPATH=tests/fakecore python tools/validate.py
 
 3. Press **Reload** in the app and try the operation on a real file.

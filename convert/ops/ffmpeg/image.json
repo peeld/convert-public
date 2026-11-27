@@ -1,0 +1,52 @@
+[
+  {
+    "id": "image.to-png",
+    "label": "Image to PNG",
+    "group": "Image",
+    "inputs": [
+      "png",
+      "jpg",
+      "jpeg",
+      "bmp",
+      "tif",
+      "tiff",
+      "webp",
+      "gif"
+    ],
+    "output_ext": "png",
+    "command": [
+      "-i",
+      "{input}",
+      "-frames:v",
+      "1",
+      "{output}"
+    ],
+    "tool": "ffmpeg"
+  },
+  {
+    "id": "image.to-jpg",
+    "label": "Image to JPG",
+    "group": "Image",
+    "inputs": [
+      "png",
+      "jpg",
+      "jpeg",
+      "bmp",
+      "tif",
+      "tiff",
+      "webp",
+      "gif"
+    ],
+    "output_ext": "jpg",
+    "command": [
+      "-i",
+      "{input}",
+      "-frames:v",
+      "1",
+      "-q:v",
+      "2",
+      "{output}"
+    ],
+    "tool": "ffmpeg"
+  }
+]

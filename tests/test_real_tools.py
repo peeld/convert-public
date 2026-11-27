@@ -7,16 +7,14 @@ import tempfile
 import unittest
 from pathlib import Path
 
-HERE = Path(__file__).resolve().parent
-sys.path.insert(0, str(HERE.parent))
-
-from convert.conversion import Conversion, ConversionError   # noqa: E402
-from convert.run import run_conversion                       # noqa: E402
+import tests  # noqa: F401  (sys.path)
+from convert import Op, OpError
+from convert.engine.run import run_job
 
 FFMPEG = os.environ.get("PEEL_TOOL_FFMPEG", "")
 
 
-class Pcm(Conversion):
+class Pcm(Op):
     id = "audio.pcm-wav"
     label = "Audio to WAV (PCM)"
     group = "Audio"
@@ -42,7 +40,7 @@ class RealFfmpegTests(unittest.TestCase):
                         "-i", "sine=frequency=440:duration=1", "-c:a", "pcm_s16le", str(src)],
                        check=True, capture_output=True)
         out = self.root / "out.wav"
-        run_conversion(Pcm(), str(src), str(out), FFMPEG)
+        run_job(Pcm(), str(src), str(out), FFMPEG)
         self.assertEqual(out.read_bytes()[:4], b"RIFF")
         self.assertGreater(out.stat().st_size, 1000)
         self.assertEqual(sorted(p.name for p in self.root.iterdir()), ["out.wav", "tone.wav"])
@@ -51,8 +49,8 @@ class RealFfmpegTests(unittest.TestCase):
         src = self.root / "bad.wav"
         src.write_text("this is not audio")
         out = self.root / "out.wav"
-        with self.assertRaises(ConversionError):
-            run_conversion(Pcm(), str(src), str(out), FFMPEG)
+        with self.assertRaises(OpError):
+            run_job(Pcm(), str(src), str(out), FFMPEG)
         self.assertEqual(sorted(p.name for p in self.root.iterdir()), ["bad.wav"])
 
 
