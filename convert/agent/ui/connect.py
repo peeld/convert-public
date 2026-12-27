@@ -4,15 +4,12 @@ mcp/server.py; this file only shows things.
 
 Everything here is Python, so it ships as a normal Python update (no new installer).
 """
-import threading
-
-from PySide6.QtCore import QObject, QTimer, QUrl, Qt, Signal
+from PySide6.QtCore import QTimer, QUrl, Qt
 from PySide6.QtGui import QDesktopServices, QFont, QGuiApplication
 from PySide6.QtWidgets import (QApplication, QComboBox, QDialog, QFrame, QHBoxLayout, QLabel, QLineEdit,
                                QListWidget, QMenu, QMessageBox, QPlainTextEdit, QPushButton, QVBoxLayout)
 
 from .. import actions, guide
-from ..cloud.client import CloudClient, CloudError
 from ..mcp.server import starter_prompt
 from ..mcp.service import AgentService, client_setups
 
@@ -54,15 +51,11 @@ def _copy(text, button, done="Copied"):
     QTimer.singleShot(1500, lambda: button.setText(old))
 
 
-class _CloudBridge(QObject):
-    done = Signal(object)          # ("ok", reply) or ("error", CloudError)
-
-
 class ConnectDialog(QDialog):
     def __init__(self, service, parent=None):
         super().__init__(parent)
         self.service = service
-        self.setWindowTitle("Connect an AI agent")
+        self.setWindowTitle("Local AI Connection")
         self.setMinimumWidth(640)
         root = QVBoxLayout(self)
         root.setSpacing(8)
@@ -116,22 +109,6 @@ class ConnectDialog(QDialog):
         row.addWidget(self.what, 1)
         row.addWidget(self.copy_ask)
         root.addLayout(row)
-
-        # cloud account
-        root.addWidget(_line())
-        root.addWidget(_heading("Cloud account"))
-        row = QHBoxLayout()
-        self.cloud_state = QLabel("Not checked yet")
-        self.cloud_state.setWordWrap(True)
-        self.cloud_button = QPushButton("Check sign-in")
-        self.cloud_button.setToolTip("Signs in with this computer's %s license" % guide.app_name())
-        self.cloud_button.clicked.connect(self._check_cloud)
-        row.addWidget(self.cloud_state, 1)
-        row.addWidget(self.cloud_button)
-        root.addLayout(row)
-        self.cloud = CloudClient()
-        self._cloud_bridge = _CloudBridge()
-        self._cloud_bridge.done.connect(self._cloud_done)
 
         # 4. what it made
         root.addWidget(_line())
@@ -225,31 +202,6 @@ class ConnectDialog(QDialog):
             self.made.addItem("%s   [%s]" % (op["label"], op["group"]))
             self.made.item(self.made.count() - 1).setData(Qt.UserRole, op["id"])
 
-    # ---- cloud ----
-    def _check_cloud(self):
-        self.cloud_button.setEnabled(False)
-        self.cloud_state.setText("Checking...")
-
-        def work():
-            try:
-                self._cloud_bridge.done.emit(("ok", self.cloud.sign_in()))
-            except CloudError as exc:
-                self._cloud_bridge.done.emit(("error", exc))
-            except Exception as exc:      # noqa: BLE001
-                self._cloud_bridge.done.emit(("error", CloudError("internal", "Something went wrong: %s" % exc)))
-        threading.Thread(target=work, daemon=True).start()
-
-    def _cloud_done(self, result):
-        self.cloud_button.setEnabled(True)
-        kind, value = result
-        if kind == "ok":
-            plan = value.get("plan") or {}
-            features = ", ".join(plan.get("features") or []) or "none"
-            self.cloud_state.setText("<b style='color:#4caf50'>●</b>  Signed in (license %s). Includes: %s"
-                                     % (plan.get("license", "?"), features))
-        else:
-            self.cloud_state.setText("<b style='color:#e57373'>●</b>  %s" % value)
-
     # ---- actions ----
     def _toggle(self):
         self.service.set_enabled(not self.service.running)
@@ -307,6 +259,10 @@ class AgentUi:
         self.service = AgentService()
         self.dialog = None
         self.describe = None
+        self.anthropic = None
+        self.cloud = None
+        self.cloud_dialog = None
+        self.account_dialog = None
         try:
             actions.ai_dir().mkdir(parents=True, exist_ok=True)   # the home of AI-made operations
         except OSError:
@@ -316,8 +272,11 @@ class AgentUi:
         QApplication.instance().aboutToQuit.connect(self.service.stop)
 
         menu = window.menuBar().addMenu("&AI")
-        menu.addAction("Describe an operation...").triggered.connect(self.show_describe)
-        menu.addAction("Connect an AI agent...").triggered.connect(self.show_dialog)
+        menu.addAction("Make an operation...").triggered.connect(self.show_describe)
+        menu.addAction("Connect to Anthropic...").triggered.connect(self.show_anthropic)
+        menu.addAction("Local AI Connection...").triggered.connect(self.show_dialog)
+        menu.addAction("Connect / Sign In...").triggered.connect(self.show_account)
+        menu.addAction("Remote Control...").triggered.connect(self.show_cloud)
         menu.addAction("Open the AI operations folder").triggered.connect(open_folder)
         self._add_panel_button()
 
@@ -335,13 +294,46 @@ class AgentUi:
         self.dialog.raise_()
         self.dialog.activateWindow()
 
+    def show_account(self):
+        from .cloud_account import CloudAccountDialog
+        if self.account_dialog is None:
+            self.account_dialog = CloudAccountDialog(self.window)
+        self.account_dialog.show()
+        self.account_dialog.raise_()
+        self.account_dialog.activateWindow()
+
+    def show_cloud(self):
+        from .cloud_dialog import CloudDialog
+        from ..cloud.manager import CloudLink
+        if self.cloud is None:
+            self.cloud = CloudLink()
+            QApplication.instance().aboutToQuit.connect(self._stop_cloud)
+        if self.cloud_dialog is None:
+            self.cloud_dialog = CloudDialog(self.cloud, self.window)
+        self.cloud_dialog.show()
+        self.cloud_dialog.raise_()
+        self.cloud_dialog.activateWindow()
+
+    def _stop_cloud(self):
+        if self.cloud is not None and self.cloud.running:
+            self.cloud.turn_off()
+
     def show_describe(self):
         from .describe import DescribeDialog
         if self.describe is None:
-            self.describe = DescribeDialog(self._added, self.window)
+            self.describe = DescribeDialog(self._added, self.window, open_connect=self.show_anthropic)
         self.describe.show()
         self.describe.raise_()
         self.describe.activateWindow()
+
+    def show_anthropic(self):
+        from .anthropic_connect import AnthropicDialog
+        if self.anthropic is None:
+            self.anthropic = AnthropicDialog(self.window)
+        self.anthropic.refresh()
+        self.anthropic.show()
+        self.anthropic.raise_()
+        self.anthropic.activateWindow()
 
     def _added(self, definition):
         """The person pressed Add in the describe window: show the new operation."""
@@ -364,7 +356,7 @@ class AgentUi:
         try:
             panel = self.controller.panel
             reload_button = next(b for b in panel.findChildren(QPushButton) if b.text() == "Reload")
-            describe = QPushButton("Describe an operation...", panel)
+            describe = QPushButton("Make an operation...", panel)
             describe.setToolTip("Type what you want and let AI build the operation")
             describe.clicked.connect(self.show_describe)
             button = QPushButton("Connect AI...", panel)

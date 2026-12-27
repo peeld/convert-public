@@ -22,7 +22,7 @@ Personal-only ops belong in the app's `userPython/ops/` folder, not here.
 
 ## AI-written ops
 
-**AI > Connect an AI agent...** turns on a local MCP server and shows what to paste into Claude Code,
+**AI > Local AI Connection...** turns on a local MCP server and shows what to paste into Claude Code,
 Cursor, VS Code, Claude Desktop or Codex so the AI can write, test and save operations for you. They
 are saved in your own `userPython/ops/ai/` folder and stay on your computer. See
 `convert/agent/README.md`.

@@ -6,7 +6,7 @@ agent.json in the app's user data folder so they survive restarts and updates:
     {"enabled": true, "port": 47615, "token": "<random>"}
 
 The server only listens on 127.0.0.1 and is off until the person turns it on in the
-"Connect an AI agent" window (ui/connect.py).
+"Local AI Connection" window (ui/connect.py).
 """
 import json
 import os

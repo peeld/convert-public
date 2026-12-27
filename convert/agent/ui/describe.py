@@ -1,26 +1,22 @@
-"""Qt side of "Describe an operation": a window where the person types what they want, watches
+"""Qt side of "Make an operation": a window where the person types what they want, watches
 progress, reviews the result and chooses Add or Discard.  The logic is in describe/loop.py (no Qt).
+The key and model are set up in ui/anthropic_connect.py ("Connect to Anthropic").
 
 The agent runs on a worker thread; its events come back to the UI thread through a Signal.
 """
 import threading
-import webbrowser
 
 from PySide6.QtCore import QObject, Qt, Signal
-from PySide6.QtWidgets import (QComboBox, QDialog, QFrame, QHBoxLayout, QLabel, QLineEdit, QMessageBox,
-                               QPlainTextEdit, QPushButton, QStackedLayout, QVBoxLayout, QWidget)
+from PySide6.QtWidgets import (QDialog, QFrame, QHBoxLayout, QLabel, QMessageBox, QPlainTextEdit,
+                               QPushButton, QVBoxLayout, QWidget)
 
 from .. import actions, guide
 from ..describe import settings as describe_settings
 from ..describe.loop import Session
 from ..describe.model import AnthropicModel
 
-KEY_URL = "https://console.anthropic.com/settings/keys"
-
 _INTRO = ("Tell %s what you want to turn into what, in your own words. It will build the "
           "operation, try it on a small test file, and show it to you before adding it.")
-_PRIVACY = ("Your description, and the operations you already have, are sent to the AI service you "
-            "chose, using your own key. Your files are never sent. Nothing is added until you say so.")
 
 
 class Bridge(QObject):
@@ -34,11 +30,12 @@ def _note(text):
 
 
 class DescribeDialog(QDialog):
-    def __init__(self, on_added, parent=None, model_factory=None):
+    def __init__(self, on_added, parent=None, model_factory=None, open_connect=None):
         super().__init__(parent)
-        self.setWindowTitle("Describe an operation")
+        self.setWindowTitle("Make an operation")
         self.setMinimumWidth(560)
         self.on_added = on_added
+        self.open_connect = open_connect or (lambda: None)
         self.model_factory = model_factory or (lambda key, name: AnthropicModel(key, name))
         self.session = None
         self.thread = None
@@ -48,60 +45,7 @@ class DescribeDialog(QDialog):
 
         root = QVBoxLayout(self)
         root.setSpacing(8)
-        self.pages = QStackedLayout()
-        root.addLayout(self.pages)
-        self.pages.addWidget(self._build_setup())
-        self.pages.addWidget(self._build_main())
-        self._show_page()
-
-    # ---- setup page (key) ----
-    def _build_setup(self):
-        page = QWidget()
-        box = QVBoxLayout(page)
-        box.addWidget(_note("To describe an operation in your own words, %s needs an API key from "
-                            "an AI service (Anthropic). You pay that service directly for what you use; "
-                            "making an operation usually costs a few cents." % guide.app_name()))
-        link = QPushButton("Get a key (opens your browser)")
-        link.clicked.connect(lambda: webbrowser.open(KEY_URL))
-        box.addWidget(link)
-        self.key_edit = QLineEdit()
-        self.key_edit.setEchoMode(QLineEdit.Password)
-        self.key_edit.setPlaceholderText("Paste your key here")
-        box.addWidget(self.key_edit)
-        row = QHBoxLayout()
-        row.addWidget(QLabel("Model"))
-        self.model_edit = QLineEdit(describe_settings.load().get("model", describe_settings.DEFAULT_MODEL))
-        self.model_edit.setToolTip("Leave this alone unless the AI service tells you the model name is wrong.")
-        row.addWidget(self.model_edit, 1)
-        box.addLayout(row)
-        box.addWidget(_note(_PRIVACY))
-        self.key_state = _note("")
-        box.addWidget(self.key_state)
-        row = QHBoxLayout()
-        row.addStretch(1)
-        self.remove_key = QPushButton("Remove saved key")
-        self.remove_key.clicked.connect(self._remove_key)
-        self.save_key = QPushButton("Save")
-        self.save_key.setDefault(True)
-        self.save_key.clicked.connect(self._save_key)
-        row.addWidget(self.remove_key)
-        row.addWidget(self.save_key)
-        box.addLayout(row)
-        return page
-
-    def _save_key(self):
-        key = self.key_edit.text().strip()
-        model = self.model_edit.text().strip() or describe_settings.DEFAULT_MODEL
-        if key:
-            describe_settings.set_key(key)
-        describe_settings.save(model)
-        self.key_edit.clear()
-        self.session = None
-        self._show_page()
-
-    def _remove_key(self):
-        describe_settings.clear_key()
-        self.session = None
+        root.addWidget(self._build_main())
         self._show_page()
 
     # ---- main page ----
@@ -109,19 +53,24 @@ class DescribeDialog(QDialog):
         page = QWidget()
         box = QVBoxLayout(page)
         box.addWidget(_note(_INTRO % guide.app_name()))
+        self.need_key = QFrame()
+        need = QHBoxLayout(self.need_key)
+        need.setContentsMargins(0, 0, 0, 0)
+        need.addWidget(_note("First connect to Anthropic, with your own key."), 1)
+        connect = QPushButton("Connect to Anthropic...")
+        connect.clicked.connect(self.open_connect)
+        need.addWidget(connect)
+        box.addWidget(self.need_key)
         self.ask = QPlainTextEdit()
         self.ask.setPlaceholderText("For example: turn any video into a small animated GIF")
         self.ask.setFixedHeight(80)
         box.addWidget(self.ask)
         row = QHBoxLayout()
-        self.settings_button = QPushButton("Key and model...")
-        self.settings_button.clicked.connect(lambda: self.pages.setCurrentIndex(0))
         self.go = QPushButton("Make it")
         self.go.setDefault(True)
         self.go.clicked.connect(self._go)
         self.cancel_button = QPushButton("Stop")
         self.cancel_button.clicked.connect(self._stop)
-        row.addWidget(self.settings_button)
         row.addStretch(1)
         row.addWidget(self.cancel_button)
         row.addWidget(self.go)
@@ -161,14 +110,12 @@ class DescribeDialog(QDialog):
 
     def _show_page(self):
         has_key = bool(describe_settings.get_key())
-        self.pages.setCurrentIndex(1 if has_key else 0)
-        self.remove_key.setEnabled(has_key)
-        self.key_state.setText("A key is saved on this computer (%s)." % describe_settings.mask(describe_settings.get_key())
-                               if has_key else "")
+        self.need_key.setVisible(not has_key)
+        self.go.setEnabled(has_key)
         self._busy(False)
 
     def _busy(self, busy):
-        self.go.setEnabled(not busy)
+        self.go.setEnabled(not busy and bool(describe_settings.get_key()))
         self.ask.setEnabled(not busy)
         self.cancel_button.setVisible(busy)
 
@@ -214,7 +161,7 @@ class DescribeDialog(QDialog):
             self.said.appendPlainText(event["text"])
             self.said.show()
             if event.get("kind") == "auth":
-                self.pages.setCurrentIndex(0)
+                self._show_page()
         elif kind == "done":
             if not self.proposal:
                 self.progress.setText("")

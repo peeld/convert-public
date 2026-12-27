@@ -44,6 +44,7 @@ import zipfile
 from pathlib import Path
 
 from .folders import user_data_dir
+from .. import app_settings
 
 
 SHIPPED = Path(__file__).resolve().parent / "tools.json"
@@ -100,7 +101,11 @@ def host_path(name):
 
 
 def configured_path(name):
-    value = _read_json(user_data_dir() / "settings.json").get("tools", {}).get(name)
+    cpp = app_settings.native()
+    if cpp is not None:
+        value = cpp.tool_override(name)
+    else:
+        value = _read_json(user_data_dir() / "settings.json").get("tools", {}).get(name)
     return value if value and os.path.isfile(value) else None
 
 

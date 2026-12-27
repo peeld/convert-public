@@ -17,19 +17,20 @@ agent/
   keystore.py        DPAPI / 0600 secret storage, shared by describe and cloud
   mcp/server.py      MCP protocol (JSON-RPC), HTTP on 127.0.0.1 and stdio. Standard library only
   mcp/service.py     on/off, port, secret, the per-app connect snippets
-  describe/loop.py   the "Describe an operation" agent loop (no Qt)
+  describe/loop.py   the "Make an operation" agent loop (no Qt)
   describe/model.py  Anthropic Messages API client
-  describe/settings.py  the person's API key and model name
+  describe/settings.py  the person's API key and model name (set in ui/anthropic_connect.py)
   cloud/auth.py      reads the license file and signs requests with the machine secret
   cloud/client.py    cloud API client
-  ui/connect.py      the "Connect an AI agent" window, the AI menu, the folder watcher
-  ui/describe.py     the describe window
+  ui/connect.py      the "Local AI Connection" window, the AI menu, the folder watcher
+  ui/describe.py     the "Make an operation" window
+  ui/anthropic_connect.py  the "Connect to Anthropic" window (key and model only)
 ```
 
 ## MCP: a person's own AI app writing their ops
 
 The app can run a small MCP server so a person's own AI app (Claude Code, Cursor, ...) can write
-ops for them. It is off until the person turns it on in **AI > Connect an AI agent...** (or the
+ops for them. It is off until the person turns it on in **AI > Local AI Connection...** (or the
 **Connect AI...** button next to Reload), which also shows the text to paste into each AI app.
 
 - **Transport:** Streamable HTTP on `127.0.0.1` only, URL `http://127.0.0.1:<port>/mcp/<secret>`.
@@ -56,7 +57,7 @@ ops for them. It is off until the person turns it on in **AI > Connect an AI age
 - **Tests:** `tests/agent/` uses a fake ffmpeg and needs no app. The Qt windows are not unit
   tested; check them by hand (AI menu, turn on, copy a snippet, save an op from an agent).
 
-## Describe an operation (in-app agent, the person's own API key)
+## Make an operation (in-app agent, the person's own API key)
 
 The person types what they want. `agent.describe.loop.Session` runs a model
 (`agent.describe.model.AnthropicModel`) with `actions.AGENT_ACTIONS`: the read and test actions
@@ -84,7 +85,7 @@ The machine id hash comes from the offline JWT's `machine` claim, so nothing is 
 `agent.cloud.client.CloudClient.sign_in()` POSTs to `/api/licensing/cloud-token/` with HMAC
 headers (the same message as machine-checkin, without the NIC list) and gets a 15 minute token.
 `token()` renews it a minute before it expires. Tokens stay in memory. The Connect window has a
-"Cloud account" row that runs a sign-in check on a worker thread.
+"Connect / Sign In" row that runs a sign-in check on a worker thread.
 
 The server side is in the `web` project: `licensing/cloud_token.py` (token and JWKS endpoints,
 `ProductEntitlement` model) and the `cloud` module (`/api/cloud/v1/status`, `/me`). Set

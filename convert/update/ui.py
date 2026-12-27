@@ -10,7 +10,7 @@ from PySide6.QtCore import QObject, QProcess, QTimer, QUrl, Signal, Slot
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import QApplication, QFileDialog, QMessageBox
 
-from .. import host
+from .. import app_settings, host
 from ..engine.folders import user_python_dir
 from . import devfolder
 
@@ -203,7 +203,7 @@ def install_update_service(window, menu, is_busy=lambda: False):
         holder = {}
         ui = QtUpdateUi(window, lambda: holder.get("service"))
         root = Path(user_data_dir()) / "python"
-        service = UpdateService(Host, updater.Settings(user_data_dir() / "settings.json"), updater.State(root),
+        service = UpdateService(Host, app_settings.updater_settings(user_data_dir() / "settings.json"), updater.State(root),
                                 ui, ui.post, ui.run_async, is_busy=is_busy)
         holder["service"] = service
 

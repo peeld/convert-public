@@ -81,12 +81,46 @@ class CloudClient:
     def me(self):
         return self._request("GET", "/api/cloud/v1/me", headers={"Authorization": "Bearer " + self.token()})
 
+    def open_session(self):
+        """POST /resource/session: this PC's cloud session, with its link token and instance (idempotent)."""
+        reply = self._request("POST", "/api/cloud/v1/resource/session", headers=self._bearer(), body={})
+        if not isinstance(reply, dict) or not reply.get("link", {}).get("token") or not reply.get("session_id"):
+            raise CloudError("bad_reply", "The cloud service sent a reply that could not be used.")
+        return reply
+
+    def close_session(self):
+        """DELETE /resource/session. A session that is already gone is not an error."""
+        try:
+            self._request("DELETE", "/api/cloud/v1/resource/session", headers=self._bearer(), expect_body=False)
+        except CloudError as exc:
+            if exc.code != "no_session":
+                raise
+
+    def create_connector(self, label, scopes, expires_in_days=90):
+        """POST /connectors. The reply holds the token, shown once; keep it for the person to copy."""
+        reply = self._request("POST", "/api/cloud/v1/connectors", headers=self._bearer(),
+                              body={"label": label, "scopes": list(scopes), "expires_in_days": expires_in_days})
+        if not isinstance(reply, dict) or not reply.get("token"):
+            raise CloudError("bad_reply", "The cloud service sent a reply that could not be used.")
+        return reply
+
+    def list_connectors(self):
+        reply = self._request("GET", "/api/cloud/v1/connectors", headers=self._bearer())
+        return (reply or {}).get("connectors", [])
+
+    def revoke_connector(self, connector_id):
+        self._request("DELETE", "/api/cloud/v1/connectors/" + connector_id, headers=self._bearer(),
+                      expect_body=False)
+
+    def _bearer(self):
+        return {"Authorization": "Bearer " + self.token(), "X-Peel-App-Version": self.version}
+
     def sign_out(self):
         with self._lock:
             self._token, self._expires, self.plan = None, 0, None
 
     # ---- http ----
-    def _request(self, method, path, headers=None, body=None):
+    def _request(self, method, path, headers=None, body=None, expect_body=True):
         data = json.dumps(body).encode() if body is not None else None
         all_headers = {"Accept": "application/json", **(headers or {})}
         if data is not None:
@@ -94,7 +128,10 @@ class CloudClient:
         request = urllib.request.Request(self.base_url + path, data, all_headers, method=method)
         try:
             with urllib.request.urlopen(request, timeout=self.timeout) as response:
-                return json.loads(response.read().decode("utf-8"))
+                raw = response.read().decode("utf-8")
+                if not expect_body:
+                    return None
+                return json.loads(raw)
         except urllib.error.HTTPError as exc:
             raise self._error(exc)
         except (urllib.error.URLError, TimeoutError, ConnectionError, OSError):

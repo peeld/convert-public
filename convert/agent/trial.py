@@ -13,8 +13,8 @@ import time
 
 from ..engine import tools
 from ..engine.op import TOOL_FLAGS, OpError
-from ..engine.run import ToolFailed, job_spec, run_job
-from . import guide
+from ..engine.run import Cancelled, ToolFailed, job_spec, run_job
+from . import cancel, guide
 
 _NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
@@ -116,13 +116,16 @@ def describe_output(path):
     return out
 
 
-def run_trial(op, source, timeout=60.0):
+def run_trial(op, source, timeout=60.0, scope=None):
     """Run `op` on `source` (read only) with the output in a temporary folder, through
     engine.run.run_job with a timeout.
 
     Returns a dict: ok, command, exit_code, seconds, messages (the last lines the tool printed),
     and when it worked output (name, size, and ffprobe's view of it).  Raises TrialError when the
-    tool is missing.  The temporary output is always deleted."""
+    tool is missing.  The temporary output is always deleted.
+
+    `scope` (a cancel.CancelScope) or the thread's current one lets another thread stop the run: the
+    tool's processes are terminated and the result says cancelled."""
     import tempfile
     exe = tools.tool_path(op.tool)
     if not tools.available(op.tool):
@@ -151,9 +154,12 @@ def run_trial(op, source, timeout=60.0):
             if stream == "stderr":
                 stderr.append(text)
 
+        scope = scope or cancel.current() or cancel.CancelScope()
         try:
-            run_job(op, spec, log=log, timeout=timeout)
+            run_job(op, spec, log=log, timeout=timeout, cancel=scope.event, on_process=scope.track)
             result["exit_code"] = 0
+        except Cancelled:
+            result.update(exit_code=None, problem="the run was cancelled", cancelled=True)
         except ToolFailed as exc:
             result.update(exit_code=exc.exit_code, messages=_tail(stderr))
         except OpError as exc:            # timed out, wrote nothing, or a python op said why

@@ -14,6 +14,7 @@ import json
 
 from ...engine.folders import user_data_dir
 from .. import keystore
+from ... import app_settings
 
 DEFAULT_PROVIDER = "anthropic"
 DEFAULT_MODEL = "claude-sonnet-5-5"
@@ -39,6 +40,9 @@ def key_path():
 
 def load():
     """{'provider', 'model'} with defaults filled in."""
+    cpp = app_settings.native()
+    if cpp is not None:
+        return {"provider": DEFAULT_PROVIDER, "model": cpp.describe_model()}
     data = {}
     try:
         data = json.loads(settings_path().read_text(encoding="utf-8"))
@@ -51,6 +55,10 @@ def load():
 
 
 def save(model):
+    cpp = app_settings.native()
+    if cpp is not None:
+        app_settings.check(cpp.set_describe_model(model or DEFAULT_MODEL), cpp, "describe.json")
+        return
     user_data_dir().mkdir(parents=True, exist_ok=True)
     settings_path().write_text(json.dumps({"provider": DEFAULT_PROVIDER, "model": (model or DEFAULT_MODEL).strip()},
                                           indent=2) + "\n", encoding="utf-8")
@@ -58,6 +66,9 @@ def save(model):
 
 def get_key():
     """The saved API key, or None.  Never raises: a key that cannot be read counts as missing."""
+    cpp = app_settings.native()
+    if cpp is not None:
+        return cpp.describe_key() or None
     try:
         text = unprotect(key_path().read_bytes()).decode("utf-8").strip()
     except (OSError, ValueError):
@@ -69,11 +80,19 @@ def set_key(key):
     key = (key or "").strip()
     if not key:
         raise ValueError("the key is empty")
+    cpp = app_settings.native()
+    if cpp is not None:
+        app_settings.check(cpp.set_describe_key(key), cpp, "describe.key")
+        return
     user_data_dir().mkdir(parents=True, exist_ok=True)
     keystore.write_secret(key_path(), protect(key.encode("utf-8")))
 
 
 def clear_key():
+    cpp = app_settings.native()
+    if cpp is not None:
+        cpp.clear_describe_key()
+        return
     try:
         key_path().unlink()
     except OSError:
