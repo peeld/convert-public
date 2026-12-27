@@ -7,19 +7,24 @@ import threading
 import webbrowser
 
 from PySide6.QtCore import QObject, Qt, Signal
-from PySide6.QtWidgets import (QComboBox, QDialog, QFrame, QHBoxLayout, QLabel, QLineEdit, QMessageBox,
-                               QPlainTextEdit, QPushButton, QStackedLayout, QVBoxLayout, QWidget)
+from PySide6.QtWidgets import (QDialog, QFrame, QHBoxLayout, QLabel, QLineEdit, QMessageBox,
+                               QPlainTextEdit, QPushButton, QRadioButton, QStackedLayout, QVBoxLayout, QWidget)
 
 from . import describe_settings, mcp_tools
 from .agent_loop import Session
-from .agent_model import AnthropicModel
+from .agent_model import AnthropicModel, CloudModel
 
 KEY_URL = "https://console.anthropic.com/settings/keys"
 
 _INTRO = ("Tell PeelConvert what you want to turn into what, in your own words. It will build the "
           "conversion, try it on a small test file, and show it to you before adding it.")
-_PRIVACY = ("Your description, and the conversions you already have, are sent to the AI service you "
-            "chose, using your own key. Your files are never sent. Nothing is added until you say so.")
+_PRIVACY = {
+    "peelconvert": ("Your description, and the conversions you already have, are sent to PeelConvert's AI "
+                    "service, which uses Anthropic's AI. Your files are never sent. Nothing is added until "
+                    "you say so."),
+    "own_key": ("Your description, and the conversions you already have, are sent to Anthropic using your "
+                "own key. Your files are never sent. Nothing is added until you say so."),
+}
 
 
 class Bridge(QObject):
@@ -33,12 +38,13 @@ def _note(text):
 
 
 class DescribeDialog(QDialog):
-    def __init__(self, on_added, parent=None, model_factory=None):
+    def __init__(self, on_added, parent=None, model_factory=None, cloud_factory=None):
         super().__init__(parent)
         self.setWindowTitle("Describe a conversion")
         self.setMinimumWidth(560)
         self.on_added = on_added
         self.model_factory = model_factory or (lambda key, name: AnthropicModel(key, name))
+        self.cloud_factory = cloud_factory or self._default_cloud
         self.session = None
         self.thread = None
         self.proposal = None
@@ -53,29 +59,44 @@ class DescribeDialog(QDialog):
         self.pages.addWidget(self._build_main())
         self._show_page()
 
-    # ---- setup page (key) ----
+    @staticmethod
+    def _default_cloud():
+        from .cloud_client import CloudClient
+        return CloudModel(CloudClient())
+
+    # ---- setup page (which AI, and the key for your own) ----
     def _build_setup(self):
         page = QWidget()
         box = QVBoxLayout(page)
-        box.addWidget(_note("To describe a conversion in your own words, PeelConvert needs an API key from "
-                            "an AI service (Anthropic). You pay that service directly for what you use; a "
-                            "conversion usually costs a few cents."))
+        box.addWidget(_note("Which AI should build your conversions?"))
+        self.use_ours = QRadioButton("PeelConvert's AI (included with your license)")
+        self.use_own = QRadioButton("My own Anthropic API key (you pay Anthropic for what you use)")
+        box.addWidget(self.use_ours)
+        box.addWidget(self.use_own)
+        self.own_box = QWidget()
+        own = QVBoxLayout(self.own_box)
+        own.setContentsMargins(20, 0, 0, 0)
+        box.addWidget(self.own_box)
+        self.use_ours.toggled.connect(self._source_changed)
         link = QPushButton("Get a key (opens your browser)")
         link.clicked.connect(lambda: webbrowser.open(KEY_URL))
-        box.addWidget(link)
+        own.addWidget(link)
         self.key_edit = QLineEdit()
         self.key_edit.setEchoMode(QLineEdit.Password)
         self.key_edit.setPlaceholderText("Paste your key here")
-        box.addWidget(self.key_edit)
+        own.addWidget(self.key_edit)
         row = QHBoxLayout()
         row.addWidget(QLabel("Model"))
         self.model_edit = QLineEdit(describe_settings.load().get("model", describe_settings.DEFAULT_MODEL))
         self.model_edit.setToolTip("Leave this alone unless the AI service tells you the model name is wrong.")
         row.addWidget(self.model_edit, 1)
-        box.addLayout(row)
-        box.addWidget(_note(_PRIVACY))
+        own.addLayout(row)
         self.key_state = _note("")
-        box.addWidget(self.key_state)
+        own.addWidget(self.key_state)
+        self.privacy = _note("")
+        box.addWidget(self.privacy)
+        self.setup_message = _note("")
+        box.addWidget(self.setup_message)
         row = QHBoxLayout()
         row.addStretch(1)
         self.remove_key = QPushButton("Remove saved key")
@@ -88,13 +109,21 @@ class DescribeDialog(QDialog):
         box.addLayout(row)
         return page
 
+    def _source(self):
+        return "peelconvert" if self.use_ours.isChecked() else "own_key"
+
+    def _source_changed(self):
+        self.own_box.setVisible(self._source() == "own_key")
+        self.privacy.setText(_PRIVACY[self._source()])
+
     def _save_key(self):
         key = self.key_edit.text().strip()
         model = self.model_edit.text().strip() or describe_settings.DEFAULT_MODEL
         if key:
             describe_settings.set_key(key)
-        describe_settings.save(model)
+        describe_settings.save(model, self._source())
         self.key_edit.clear()
+        self.setup_message.setText("")
         self.session = None
         self._show_page()
 
@@ -113,8 +142,8 @@ class DescribeDialog(QDialog):
         self.ask.setFixedHeight(80)
         box.addWidget(self.ask)
         row = QHBoxLayout()
-        self.settings_button = QPushButton("Key and model...")
-        self.settings_button.clicked.connect(lambda: self.pages.setCurrentIndex(0))
+        self.settings_button = QPushButton("AI settings...")
+        self.settings_button.clicked.connect(lambda: self._open_setup(""))
         self.go = QPushButton("Make it")
         self.go.setDefault(True)
         self.go.clicked.connect(self._go)
@@ -158,9 +187,20 @@ class DescribeDialog(QDialog):
         box.addWidget(self.card)
         return page
 
+    def _open_setup(self, message):
+        self.setup_message.setText(message)
+        self.pages.setCurrentIndex(0)
+
+    def _ready(self):
+        """Can the chosen AI be used without visiting the setup page?"""
+        return describe_settings.load()["source"] == "peelconvert" or bool(describe_settings.get_key())
+
     def _show_page(self):
         has_key = bool(describe_settings.get_key())
-        self.pages.setCurrentIndex(1 if has_key else 0)
+        source = describe_settings.load()["source"]
+        (self.use_ours if source == "peelconvert" else self.use_own).setChecked(True)
+        self._source_changed()
+        self.pages.setCurrentIndex(1 if self._ready() else 0)
         self.remove_key.setEnabled(has_key)
         self.key_state.setText("A key is saved on this computer (%s)." % describe_settings.mask(describe_settings.get_key())
                                if has_key else "")
@@ -177,11 +217,15 @@ class DescribeDialog(QDialog):
         if not text:
             return
         if self.session is None:
-            key = describe_settings.get_key()
-            if not key:
-                self._show_page()
-                return
-            model = self.model_factory(key, describe_settings.load().get("model") or describe_settings.DEFAULT_MODEL)
+            settings = describe_settings.load()
+            if settings["source"] == "peelconvert":
+                model = self.cloud_factory()
+            else:
+                key = describe_settings.get_key()
+                if not key:
+                    self._show_page()
+                    return
+                model = self.model_factory(key, settings.get("model") or describe_settings.DEFAULT_MODEL)
             self.session = Session(model, self.bridge.event.emit,
                                    usage_log=str(describe_settings.user_data_dir() / "describe-usage.jsonl"))
         self.card.hide()
@@ -212,14 +256,22 @@ class DescribeDialog(QDialog):
             self.progress.setText("")
             self.said.appendPlainText(event["text"])
             self.said.show()
-            if event.get("kind") == "auth":
-                self.pages.setCurrentIndex(0)
+            if event.get("kind") == "auth" and describe_settings.load()["source"] == "own_key":
+                self._open_setup(event["text"])
+            elif event.get("kind") == "plan":
+                self._open_setup(event["text"] + " You can use your own Anthropic key instead.")
         elif kind == "done":
             if not self.proposal:
-                self.progress.setText("")
+                self.progress.setText(self._allowance_text())
             else:
-                self.progress.setText("Ready: check it below.")
+                self.progress.setText("Ready: check it below. " + self._allowance_text())
             self._busy(False)
+
+    def _allowance_text(self):
+        allowance = getattr(self.session.model, "allowance", None) if self.session else None
+        if not allowance or not allowance.get("limit"):
+            return ""
+        return "Today's AI allowance: %d%% used." % min(100, round(100 * allowance["used"] / allowance["limit"]))
 
     def _show_card(self, event):
         self.proposal = event

@@ -136,3 +136,92 @@ class AnthropicModel:
                      usage={"input": usage.get("input_tokens", 0), "output": usage.get("output_tokens", 0),
                             "cache_read": usage.get("cache_read_input_tokens", 0),
                             "cache_write": usage.get("cache_creation_input_tokens", 0)})
+
+
+# ---- PeelConvert's own AI service (asgi.peeldev.com) ---------------------------------------
+SERVICE_URL = "https://asgi.peeldev.com"
+
+
+def service_url():
+    import os
+    return (os.environ.get("PEELCONVERT_AI_URL") or SERVICE_URL).rstrip("/")
+
+
+def prompt_fingerprint(system, tools):
+    """What the service knows this release's instructions and tool list by.  Must match the
+    service's gateway/prompts.py: SHA-256 of the canonical JSON of {system, tools}."""
+    import hashlib
+    defs = [{"name": t["name"], "description": t["description"], "input_schema": t["schema"]} for t in tools]
+    canonical = json.dumps({"system": system, "tools": defs}, sort_keys=True, separators=(",", ":"),
+                           ensure_ascii=False)
+    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
+
+# The service's error codes, as ModelError kinds.  "auth" sends the person to the setup page.
+_SERVICE_KINDS = {
+    "invalid_token": "auth", "expired_token": "auth", "missing_key": "auth",
+    "entitlement_missing": "plan", "not_licensed": "plan", "unreadable_license": "plan",
+    "license_invalid": "plan", "license_expired": "plan", "app_too_old": "update", "unknown_prompt": "update",
+    "quota_exceeded": "quota", "rate_limited": "rate", "service_busy": "rate",
+    "bad_request": "bad_request", "too_large": "bad_request", "network": "network",
+}
+
+
+class CloudModel:
+    """The same complete() as AnthropicModel, sent to PeelConvert's AI service.  The service keeps
+    its own copy of the instructions and tool list (looked up by fingerprint), adds the model and
+    the key, and counts the license's allowance.  Signs in with the license through `cloud`
+    (cloud_client.CloudClient).  After each call `allowance` is {"used", "limit"} or None."""
+
+    def __init__(self, cloud, url=None, timeout=330.0):
+        self.cloud = cloud
+        self.url = (url or service_url()) + "/v1/describe"
+        self.timeout = timeout
+        self.allowance = None
+
+    def complete(self, system, messages, tools, cancel=None):
+        body = json.dumps({"prompt": prompt_fingerprint(system, tools), "messages": messages}).encode("utf-8")
+        for attempt in (0, 1):
+            if cancel is not None and cancel.is_set():
+                raise ModelError("cancelled", "Cancelled.")
+            token = self._token(fresh=attempt == 1)
+            try:
+                data = self._post(body, token)
+                break
+            except ModelError as exc:
+                # a token can expire between the check and the call: sign in again once
+                if exc.kind != "auth" or attempt == 1:
+                    raise
+        self.allowance = data.get("allowance")
+        if data.get("stop_reason") == "refusal":
+            raise ModelError("refused", "The AI service declined this request. Try describing it differently.")
+        return AnthropicModel._reply(data)
+
+    def _token(self, fresh):
+        from .cloud_client import CloudError
+        try:
+            return self.cloud.sign_in()["token"] if fresh else self.cloud.token()
+        except CloudError as exc:
+            raise ModelError(_SERVICE_KINDS.get(exc.code, "server"), str(exc))
+
+    def _post(self, body, token):
+        headers = {"content-type": "application/json", "authorization": "Bearer " + token}
+        request = urllib.request.Request(self.url, body, headers, method="POST")
+        try:
+            with urllib.request.urlopen(request, timeout=self.timeout) as response:
+                return json.loads(response.read().decode("utf-8"))
+        except urllib.error.HTTPError as exc:
+            try:
+                err = json.loads(exc.read().decode("utf-8"))
+            except (ValueError, OSError, AttributeError):
+                err = {}
+            code = err.get("code") if isinstance(err, dict) else None
+            message = err.get("error") if isinstance(err, dict) and isinstance(err.get("error"), str) else ""
+            kind = _SERVICE_KINDS.get(code, "server")
+            raise ModelError(kind, message or "PeelConvert's AI service had a problem (%d). Try again in a moment."
+                             % exc.code)
+        except (urllib.error.URLError, TimeoutError, ConnectionError, OSError):
+            raise ModelError("network", "Could not reach PeelConvert's AI service. Check your internet connection "
+                                        "and try again.")
+        except ValueError:
+            raise ModelError("server", "PeelConvert's AI service sent a reply that could not be read. Try again.")

@@ -13,7 +13,8 @@ sys.path.insert(0, str(HERE.parent))
 sys.path.insert(0, str(HERE))
 
 from convert import agent_loop, describe_settings, mcp_tools   # noqa: E402
-from convert.agent_model import AnthropicModel, ModelError, Reply, ToolCall   # noqa: E402
+from convert.agent_model import AnthropicModel, CloudModel, ModelError, Reply, ToolCall, prompt_fingerprint   # noqa: E402
+from convert.cloud_client import CloudError   # noqa: E402
 from test_mcp import Base, GOOD   # noqa: E402
 
 
@@ -236,6 +237,109 @@ class ModelTests(unittest.TestCase):
         self.assertEqual(Fake.log, [])
 
 
+class Service(BaseHTTPRequestHandler):
+    """Stands in for asgi.peeldev.com /v1/describe."""
+    plan = []
+    log = []
+
+    def do_POST(self):
+        Service.log.append((self.path, self.headers.get("authorization"),
+                            json.loads(self.rfile.read(int(self.headers["Content-Length"])))))
+        status, body = Service.plan.pop(0)
+        data = json.dumps(body).encode()
+        self.send_response(status)
+        self.send_header("content-length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+    def log_message(self, *a):
+        pass
+
+
+class FakeCloud:
+    def __init__(self, error=None):
+        self.error = error
+        self.sign_ins = 0
+
+    def token(self):
+        if self.error:
+            raise self.error
+        return "tok-cached"
+
+    def sign_in(self):
+        self.sign_ins += 1
+        return {"token": "tok-fresh"}
+
+
+class CloudModelTests(unittest.TestCase):
+    TOOLS = ModelTests.TOOLS
+    OK = {"content": [{"type": "thinking", "thinking": "", "signature": "s"},
+                      {"type": "tool_use", "id": "a", "name": "x", "input": {"q": 1}}],
+          "stop_reason": "tool_use", "usage": {"input_tokens": 3, "output_tokens": 4},
+          "allowance": {"used": 23, "limit": 1000}}
+
+    def setUp(self):
+        self.server = HTTPServer(("127.0.0.1", 0), Service)
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+        Service.plan, Service.log = [], []
+        self.cloud = FakeCloud()
+        self.model = CloudModel(self.cloud, url="http://127.0.0.1:%d" % self.server.server_port)
+
+    def tearDown(self):
+        self.server.shutdown()
+
+    def call(self):
+        return self.model.complete("sys", [{"role": "user", "content": "yo"}], self.TOOLS)
+
+    def test_sends_fingerprint_and_conversation_with_the_license_token(self):
+        Service.plan = [(200, self.OK)]
+        r = self.call()
+        path, auth, body = Service.log[0]
+        self.assertEqual(path, "/v1/describe")
+        self.assertEqual(auth, "Bearer tok-cached")
+        self.assertEqual(body["prompt"], prompt_fingerprint("sys", self.TOOLS))
+        self.assertEqual(body["messages"], [{"role": "user", "content": "yo"}])
+        self.assertNotIn("system", body)
+        self.assertNotIn("tools", body)
+        self.assertEqual(r.tool_calls[0].arguments, {"q": 1})
+        self.assertEqual(r.content[0]["signature"], "s")      # thinking kept for the history
+        self.assertEqual(self.model.allowance, {"used": 23, "limit": 1000})
+
+    def test_expired_token_signs_in_again_once(self):
+        Service.plan = [(401, {"error": "Token has expired", "code": "expired_token"}), (200, self.OK)]
+        self.call()
+        self.assertEqual(self.cloud.sign_ins, 1)
+        self.assertEqual(Service.log[1][1], "Bearer tok-fresh")
+
+    def test_error_codes_become_kinds_with_the_services_text(self):
+        for code, status, kind in [("quota_exceeded", 429, "quota"), ("entitlement_missing", 403, "plan"),
+                                   ("unknown_prompt", 409, "update"), ("service_busy", 503, "rate"),
+                                   ("upstream_error", 502, "server")]:
+            Service.plan = [(status, {"error": "said " + code, "code": code})]
+            with self.assertRaises(ModelError) as cm:
+                self.call()
+            self.assertEqual((cm.exception.kind, str(cm.exception)), (kind, "said " + code))
+
+    def test_sign_in_failure_is_a_model_error(self):
+        self.model.cloud = FakeCloud(error=CloudError("entitlement_missing", "No cloud features."))
+        with self.assertRaises(ModelError) as cm:
+            self.call()
+        self.assertEqual(cm.exception.kind, "plan")
+        self.assertEqual(Service.log, [])
+
+    def test_refusal_is_an_error(self):
+        Service.plan = [(200, {"content": [], "stop_reason": "refusal", "usage": {}})]
+        with self.assertRaises(ModelError) as cm:
+            self.call()
+        self.assertEqual(cm.exception.kind, "refused")
+
+    def test_unreachable_is_network(self):
+        self.model.url = "http://127.0.0.1:1/v1/describe"
+        with self.assertRaises(ModelError) as cm:
+            self.call()
+        self.assertEqual(cm.exception.kind, "network")
+
+
 class SettingsTests(Base):
     def test_key_roundtrip_and_clear(self):
         self.assertFalse(describe_settings.get_key())
@@ -250,6 +354,14 @@ class SettingsTests(Base):
         self.assertEqual(describe_settings.load()["model"], describe_settings.DEFAULT_MODEL)
         describe_settings.save("other-model")
         self.assertEqual(describe_settings.load()["model"], "other-model")
+
+    def test_source_defaults_to_peelconvert_and_keeps_the_model(self):
+        self.assertEqual(describe_settings.load()["source"], "peelconvert")
+        describe_settings.save("other-model")
+        describe_settings.save(source="own_key")
+        self.assertEqual(describe_settings.load(), {"source": "own_key", "provider": "anthropic", "model": "other-model"})
+        describe_settings.save(source="nonsense")
+        self.assertEqual(describe_settings.load()["source"], "own_key")
 
 
 if __name__ == "__main__":

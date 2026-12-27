@@ -1,8 +1,10 @@
-"""Settings for "Describe a conversion": which AI service, which model, and the person's API key.
+"""Settings for "Describe a conversion": PeelConvert's own AI service (the default, included with
+the license) or the person's own Anthropic key, and for the own key, which model.
 
 Pure Python (no Qt).  Files in %APPDATA%\\PeelConvert\\ (next to settings.json):
 
-    describe.json   {"provider": "anthropic", "model": "..."}     plain, nothing secret
+    describe.json   {"source": "peelconvert" | "own_key", "provider": "anthropic", "model": "..."}
+                    plain, nothing secret
     describe.key    the API key, encrypted for this Windows user with DPAPI (the same
                     protection the license file gets).  Never written as plain text on
                     Windows, never logged, never sent anywhere except the AI service.
@@ -19,6 +21,8 @@ import sys
 from .conversion import user_data_dir
 
 DEFAULT_PROVIDER = "anthropic"
+SOURCES = ("peelconvert", "own_key")
+DEFAULT_SOURCE = "peelconvert"
 DEFAULT_MODEL = "claude-sonnet-5-5"
 _ENTROPY = b"PeelConvert describe key v1"
 _PLAIN = b"PLAIN:"
@@ -90,7 +94,7 @@ def key_path():
 
 
 def load():
-    """{'provider', 'model'} with defaults filled in."""
+    """{'source', 'provider', 'model'} with defaults filled in."""
     data = {}
     try:
         data = json.loads(settings_path().read_text(encoding="utf-8"))
@@ -99,13 +103,17 @@ def load():
     if not isinstance(data, dict):
         data = {}
     model = data.get("model") if isinstance(data.get("model"), str) and data.get("model").strip() else DEFAULT_MODEL
-    return {"provider": DEFAULT_PROVIDER, "model": model.strip()}
+    source = data.get("source") if data.get("source") in SOURCES else DEFAULT_SOURCE
+    return {"source": source, "provider": DEFAULT_PROVIDER, "model": model.strip()}
 
 
-def save(model):
+def save(model=None, source=None):
+    """Change the model and/or the source; what is not given keeps its saved value."""
+    current = load()
     user_data_dir().mkdir(parents=True, exist_ok=True)
-    settings_path().write_text(json.dumps({"provider": DEFAULT_PROVIDER, "model": (model or DEFAULT_MODEL).strip()},
-                                          indent=2) + "\n", encoding="utf-8")
+    data = {"source": source if source in SOURCES else current["source"], "provider": DEFAULT_PROVIDER,
+            "model": (model or current["model"] or DEFAULT_MODEL).strip()}
+    settings_path().write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
 
 
 def get_key():
