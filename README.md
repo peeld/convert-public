@@ -18,6 +18,10 @@ Personal-only operations belong in the app's userPython folder, not here.
 
 ## AI-written conversions
 
+**Describe a conversion** lets a person type what they want ("convert a gif to jpeg"); an AI builds
+the conversion, tests it on a sample, and shows it for Add or Discard. It uses PeelConvert's AI
+service with the license, or the person's own Anthropic key. See `AGENTS.md` section 10.
+
 **AI > Connect an AI agent...** turns on a local MCP server and shows what to paste into Claude Code,
 Cursor, VS Code, Claude Desktop or Codex so the AI can write, test and save conversions for you. They
 are saved in your own `userPython` folder and stay on your computer. See `AGENTS.md` section 9.

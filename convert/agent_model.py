@@ -1,7 +1,8 @@
 """Talk to an AI service for "Describe a conversion".  Standard library only, no SDK, so the
-embedded Python needs nothing new.  One provider today (Anthropic's Messages API); the loop in
-agent_loop.py only sees `complete()`, so another provider can be added by writing a class with
-the same method.
+embedded Python needs nothing new.  Two ways to reach the model: `AnthropicModel` calls
+Anthropic's Messages API with the person's own key, `CloudModel` calls PeelConvert's AI service
+(asgi.peeldev.com, repo web-gateway) with the license's cloud token.  The loop in agent_loop.py
+only sees `complete()`, so another provider can be added by writing a class with the same method.
 
 Messages use Anthropic's own shape (a list of {"role", "content": [blocks]}), which the loop keeps.
 
@@ -10,7 +11,8 @@ Messages use Anthropic's own shape (a list of {"role", "content": [blocks]}), wh
     reply.text, reply.tool_calls, reply.content (to append to messages), reply.usage
 
 Failures raise ModelError with a message fit to show the person and a `kind`: auth, rate,
-network, server, bad_request, cancelled.
+network, server, bad_request, cancelled; and from the service also plan (no hosted_agent
+entitlement), update (app too old or prompt unknown to the service), quota, refused.
 """
 import json
 import time

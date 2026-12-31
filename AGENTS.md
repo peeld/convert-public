@@ -155,9 +155,9 @@ All paths are relative to this repository's root.
 | `convert/agent_guide.py` | The text an agent reads: server instructions and the authoring guide. | no |
 | `convert/agent_service.py` | On/off setting, port and secret link (`agent.json`), and the per-app connect snippets. | no |
 | `convert/agent_loop.py` | "Describe a conversion" agent loop (no Qt): `Session.send`, events, 12-round cap, only read/test tools + `propose_conversion`. | no |
-| `convert/agent_model.py` | Anthropic Messages API client (urllib, prompt caching, retries, friendly errors). | no |
-| `convert/describe_settings.py` | The person's API key (DPAPI-encrypted `describe.key`) and model name (`describe.json`). | no |
-| `convert/describe_ui.py` | The describe window: key setup, request box, progress, review card with Add/Discard. | no |
+| `convert/agent_model.py` | Model clients: `AnthropicModel` (own key, Messages API) and `CloudModel` (PeelConvert's AI service); urllib, prompt caching, retries, friendly errors. | no |
+| `convert/describe_settings.py` | Which AI to use (`source`: PeelConvert's service or own key), the person's API key (DPAPI-encrypted `describe.key`) and model name (`describe.json`). | no |
+| `convert/describe_ui.py` | The describe window: AI settings (service or own key), request box, progress, allowance, review card with Add/Discard. | no |
 | `convert/cloud_auth.py` | Reads the license file (DPAPI) and signs requests with the machine secret. The only file that touches the secret. | no |
 | `convert/cloud_client.py` | Cloud API client: sign in, short-lived token cache, `me`, `status`, friendly errors. | no |
 | `convert/agent_ui.py` | The "Connect an AI agent" window, the AI menu, the Connect AI button, the folder watcher. | no (PySide6) |
@@ -762,9 +762,9 @@ conversions for them. It is off until the person turns it on in **AI > Connect a
   tested; check it by hand (AI menu, turn on, copy a snippet, save a conversion from an agent).
 
 
-## 10. Describe a conversion (in-app agent, user's own API key)
+## 10. Describe a conversion (in-app agent)
 
-The person types what they want; `agent_loop.Session` runs a model (`agent_model.AnthropicModel`)
+The person types what they want; `agent_loop.Session` runs a model (`agent_model.CloudModel` or `AnthropicModel`)
 with `mcp_tools.AGENT_TOOLS`. That list is the read/test tools plus `propose_conversion`; it has no
 save or delete, so only the Add button in `describe_ui.py` writes a file (via `save_conversion`,
 which re-checks everything). `propose_conversion` refuses a definition that has not passed
@@ -778,6 +778,16 @@ the person's files. The system prompt is `agent_guide.DESCRIBE_RULES`.
 - `describe-usage.jsonl` records token counts per request, never the text.
 - Tests: `tests/test_describe.py` (scripted fake model, local fake HTTP server). Real-model quality
   is measured with `tools/measure_describe.py` and `tools/describe_prompts.txt` (needs a key).
+- **Which model:** by default `CloudModel` sends each request to PeelConvert's AI service,
+  `POST https://asgi.peeldev.com/v1/describe` (repo `web-gateway`; `PEELCONVERT_AI_URL` overrides),
+  signed in with the license's cloud token (section 11). The license needs the `hosted_agent`
+  entitlement; the service holds the Anthropic key and a daily allowance per license. Tools still run
+  on the person's PC; only the model call goes through the service. With **AI settings...** the person
+  can use their own Anthropic key instead (`describe_settings` `source: "own_key"`).
+- **Changing `DESCRIBE_RULES` or `AGENT_TOOLS`:** the service only accepts prompts it knows, by
+  fingerprint (`agent_model.prompt_fingerprint`). Before releasing such a change run
+  `python tools/import_prompt.py /data/git/convert/python` in `web-gateway`, commit and deploy it;
+  otherwise the app gets `unknown_prompt` (shown as "update needed").
 - To add another provider, write a class with `complete(system, messages, tools, cancel)` returning
   `agent_model.Reply`; the loop does not change.
 
