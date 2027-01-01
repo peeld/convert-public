@@ -260,8 +260,6 @@ class AgentUi:
         self.dialog = None
         self.describe = None
         self.anthropic = None
-        self.cloud = None
-        self.cloud_dialog = None
         self.account_dialog = None
         try:
             actions.ai_dir().mkdir(parents=True, exist_ok=True)   # the home of AI-made operations
@@ -276,7 +274,6 @@ class AgentUi:
         menu.addAction("Connect to Anthropic...").triggered.connect(self.show_anthropic)
         menu.addAction("Local AI Connection...").triggered.connect(self.show_dialog)
         menu.addAction("Connect / Sign In...").triggered.connect(self.show_account)
-        menu.addAction("Remote Control...").triggered.connect(self.show_cloud)
         menu.addAction("Open the AI operations folder").triggered.connect(open_folder)
         self._add_panel_button()
 
@@ -301,22 +298,6 @@ class AgentUi:
         self.account_dialog.show()
         self.account_dialog.raise_()
         self.account_dialog.activateWindow()
-
-    def show_cloud(self):
-        from .cloud_dialog import CloudDialog
-        from ..cloud.manager import CloudLink
-        if self.cloud is None:
-            self.cloud = CloudLink()
-            QApplication.instance().aboutToQuit.connect(self._stop_cloud)
-        if self.cloud_dialog is None:
-            self.cloud_dialog = CloudDialog(self.cloud, self.window)
-        self.cloud_dialog.show()
-        self.cloud_dialog.raise_()
-        self.cloud_dialog.activateWindow()
-
-    def _stop_cloud(self):
-        if self.cloud is not None and self.cloud.running:
-            self.cloud.turn_off()
 
     def show_describe(self):
         from .describe import DescribeDialog

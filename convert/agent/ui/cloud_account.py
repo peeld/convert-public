@@ -1,6 +1,5 @@
 """Qt side of the cloud account: the window that signs this computer's license in to the Peel cloud and
-shows what it allows.  The calls are in cloud/client.py.  This is not the cloud AI connection
-(cloud_dialog.py), which turns the link on and off.
+shows what it allows.  The calls are in cloud/client.py.
 
 The network call runs on a worker thread and comes back through a Qt signal, so the window never waits.
 """
