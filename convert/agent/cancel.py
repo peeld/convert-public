@@ -1,13 +1,10 @@
 """Cancel a running tool: a CancelScope holds the cancel flag and the processes the call started.
 
 Cancelling sets the flag and terminates those processes (ffmpeg stops at once). The job queue in
-engine/jobs.py does the same thing for the Qt app. A scope reaches the tool code through a
-thread-local, so the MCP handler's signature does not change: the link binds a scope to the worker
-thread that runs a call, and trial.run_trial reads it.
+engine/jobs.py does the same thing for the Qt app. Pass a scope to trial.run_trial to be able to
+stop that run from another thread.
 """
 import threading
-
-_local = threading.local()
 
 
 class CancelScope:
@@ -41,12 +38,3 @@ def _terminate(proc):
             proc.terminate()
     except OSError:
         pass
-
-
-def bind(scope):
-    """Make `scope` the current one for this thread (None to clear)."""
-    _local.scope = scope
-
-
-def current():
-    return getattr(_local, "scope", None)

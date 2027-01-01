@@ -124,7 +124,7 @@ def run_trial(op, source, timeout=60.0, scope=None):
     and when it worked output (name, size, and ffprobe's view of it).  Raises TrialError when the
     tool is missing.  The temporary output is always deleted.
 
-    `scope` (a cancel.CancelScope) or the thread's current one lets another thread stop the run: the
+    `scope` (a cancel.CancelScope) lets another thread stop the run: the
     tool's processes are terminated and the result says cancelled."""
     import tempfile
     exe = tools.tool_path(op.tool)
@@ -154,7 +154,7 @@ def run_trial(op, source, timeout=60.0, scope=None):
             if stream == "stderr":
                 stderr.append(text)
 
-        scope = scope or cancel.current() or cancel.CancelScope()
+        scope = scope or cancel.CancelScope()
         try:
             run_job(op, spec, log=log, timeout=timeout, cancel=scope.event, on_process=scope.track)
             result["exit_code"] = 0

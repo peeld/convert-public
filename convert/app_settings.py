@@ -1,6 +1,6 @@
 """The app's settings, reached from one place.
 
-In the C++ host app the C++ code owns them (src/convertSettings.h). It reads and writes cloud.json,
+In the C++ host app the C++ code owns them (src/convertSettings.h). It reads and writes
 describe.json, describe.key and settings.json in the user data folder, and the `convertapp` module
 exposes it through plain `settings*` functions (src/bindings.h). `native()` wraps those, or returns
 None when there is no C++ app: other hosts, tests, and the command line. In those places the modules keep their file code, which reads and writes
@@ -24,12 +24,6 @@ class NativeSettings:
 
     def __init__(self, module):
         self._m = module
-
-    def cloud_allow_input_paths(self):
-        return bool(self._m.settingsCloudAllowInputPaths())
-
-    def set_cloud_allow_input_paths(self, allowed):
-        return bool(self._m.settingsSetCloudAllowInputPaths(bool(allowed)))
 
     def describe_model(self):
         return self._m.settingsDescribeModel()

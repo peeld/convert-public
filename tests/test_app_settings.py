@@ -21,7 +21,7 @@ class FakeCpp:
     stands in for the module itself, so `import convertapp` gives this object."""
 
     def __init__(self):
-        self.data = {"cloud": False, "model": "claude-sonnet-5-5", "key": "", "auto": None,
+        self.data = {"model": "claude-sonnet-5-5", "key": "", "auto": None,
                      "last": "", "dev": "", "tools": {}}
         self.error = ""
         self.calls = []
@@ -29,13 +29,6 @@ class FakeCpp:
     def _ok(self, name, *args):
         self.calls.append((name,) + args)
         return True
-
-    def settingsCloudAllowInputPaths(self):
-        return self.data["cloud"]
-
-    def settingsSetCloudAllowInputPaths(self, v):
-        self.data["cloud"] = v
-        return self._ok("setCloudAllowInputPaths", v)
 
     def settingsDescribeModel(self):
         return self.data["model"]
