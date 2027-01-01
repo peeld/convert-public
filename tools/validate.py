@@ -1,4 +1,4 @@
-"""CI: load every shipped conversion and check manifest + tools.json.  Exit 1 on any problem.
+"""CI: load every shipped op and check manifest + tools.json.  Exit 1 on any problem.
 
 Run from the repo root:  PYTHONPATH=tests/fakecore python tools/validate.py
 """
@@ -23,13 +23,12 @@ try:
 except Exception as e:  # noqa: BLE001
     errors.append("manifest.json: %s" % e)
 
-# conversions (JSON and .py) - same loader the app uses, without the user folder
-from convert.conversion import registry  # noqa: E402
+# ops (JSON and .py) - same loader the app uses, without the user folder
+from convert import registry  # noqa: E402
 
-registry.clear()
-registry.load_dir(ROOT / "convert" / "conversions")
+registry.load_all()
 errors += registry.problems
-print("%d conversion(s) loaded" % len(registry.all()))
+print("%d op(s) loaded" % len(registry.all()))
 
 ids = set()
 for c in registry.all():
@@ -38,7 +37,7 @@ for c in registry.all():
     ids.add(c.id)
 
 # tools.json: every download needs a pinned hash or a sha256_url, and https
-tools = json.loads((ROOT / "convert" / "tools.json").read_text("utf-8")).get("tools", {})
+tools = json.loads((ROOT / "convert" / "engine" / "tools.json").read_text("utf-8")).get("tools", {})
 for name, t in tools.items():
     for plat, d in (t.get("download") or {}).items():
         where = "tools.json %s/%s" % (name, plat)

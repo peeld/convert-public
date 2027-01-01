@@ -16,12 +16,12 @@ for line in names.splitlines():
     status, _, path = line.partition("\t")
     if path.endswith(".py") and not path.startswith("tests/") and status[0] in "AM":
         flags.append(("HIGH", "Python %s: `%s`" % ("added" if status[0] == "A" else "changed", path)))
-    if path == "convert/tools.json":
+    if path.endswith("tools.json") and path.startswith("convert/"):
         flags.append(("HIGH", "`tools.json` changed (tool download)"))
     if path.startswith((".github/", "tools/")) or path in ("manifest.json", "files.json"):
         flags.append(("HIGH", "Repo/CI/release machinery changed: `%s`" % path))
-    if path.endswith(".json") and path.startswith("convert/conversions/"):
-        flags.append(("LOW", "Conversion JSON: `%s`" % path))
+    if path.endswith(".json") and path.startswith("convert/ops/"):
+        flags.append(("LOW", "Op JSON: `%s`" % path))
 
 patterns = {
     r"\b(urllib|requests|http\.client|socket|ftplib|smtplib)\b": "network call",

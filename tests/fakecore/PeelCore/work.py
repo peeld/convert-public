@@ -7,7 +7,7 @@ class LogStream(enum.IntEnum):
     Stderr = 1
 
 
-class OpState(enum.IntEnum):
+class JobState(enum.IntEnum):
     Invalid = 0
     Ready = 1
     Running = 2
@@ -27,10 +27,10 @@ class Params:
         return self._d.get(name, default)
 
 
-class Op:
+class Job:
     def __init__(self, *args):
         self._name = args[-1]
-        self._state = OpState.Invalid
+        self._state = JobState.Invalid
         self._props = Params()
         self._outputs = Params()
         self._cancel_requested = False
@@ -62,15 +62,15 @@ class Op:
         return self.problems
 
     def revalidate(self):
-        if self._state in (OpState.Invalid, OpState.Ready):
+        if self._state in (JobState.Invalid, JobState.Ready):
             self.problems = self.validate()
-            self._state = OpState.Invalid if self.problems else OpState.Ready
+            self._state = JobState.Invalid if self.problems else JobState.Ready
         return self._state
 
     def launch(self, inputs, upstream):
-        if self._state != OpState.Ready:
+        if self._state != JobState.Ready:
             return False
-        self._state = OpState.Running
+        self._state = JobState.Running
         self.settled.clear()
         self.start(inputs, upstream)
         return True
@@ -81,30 +81,30 @@ class Op:
 
     def complete(self, outputs=None):
         with self._lock:
-            if self._state != OpState.Running:
+            if self._state != JobState.Running:
                 return False
             if self._cancel_requested:
                 return self.acknowledgeCancel()
             self._outputs = outputs or Params()
             self._fraction = 1.0
-            self._state = OpState.Finished
+            self._state = JobState.Finished
         self.settled.set()
         return True
 
     def fail(self, message):
         with self._lock:
-            if self._state != OpState.Running:
+            if self._state != JobState.Running:
                 return False
             if self._cancel_requested:
                 return self.acknowledgeCancel()
             self.error = message
-            self._state = OpState.Failed
+            self._state = JobState.Failed
         self.settled.set()
         return True
 
     def acknowledgeCancel(self):
         with self._lock:
-            self._state = OpState.Cancelled
+            self._state = JobState.Cancelled
         self.settled.set()
         return True
 
